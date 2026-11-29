@@ -4,19 +4,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
+
 from app.core.database import get_db
 from app.models.entities import User, Incident, RecoveryRequest, AdminMessage, now
 from app.schemas.auth import IncidentInput, Decision, StatusInput
-from app.guards.auth import guard, admin, supervisor, forensic_officer
+from app.guards.auth import guard, admin, supervisor, forensic_officer, current
 from app.services.chat import member
 from app.routes.auth import public_user
+
 
 
 router = APIRouter(tags=["Incidents and Admin"])
 
 
+
 class RecoveryRequestInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
 
     reason: str = Field(
@@ -25,8 +29,10 @@ class RecoveryRequestInput(BaseModel):
     )
 
 
+
 class ForwardInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
 
     forensic_officer_id: str = Field(
@@ -35,8 +41,10 @@ class ForwardInput(BaseModel):
     )
 
 
+
 class ClassificationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
 
     classification: str = Field(
@@ -44,14 +52,17 @@ class ClassificationInput(BaseModel):
         max_length=20,
     )
 
+
     notes: str = Field(
         min_length=10,
         max_length=5000,
     )
 
 
+
 class ReportInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
 
     report: str = Field(
@@ -60,16 +71,20 @@ class ReportInput(BaseModel):
     )
 
 
+
 class AdminMessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+
     incident_id: str | None = None
+
 
     message: str = Field(
         min_length=5,
         max_length=5000,
     )
+
 
 
 def output(incident: Incident) -> dict:
@@ -92,6 +107,7 @@ def output(incident: Incident) -> dict:
     }
 
 
+
 def recovery_output(request: RecoveryRequest) -> dict:
     return {
         "id": request.id,
@@ -104,6 +120,7 @@ def recovery_output(request: RecoveryRequest) -> dict:
     }
 
 
+
 def message_output(message: AdminMessage) -> dict:
     return {
         "id": message.id,
@@ -113,6 +130,7 @@ def message_output(message: AdminMessage) -> dict:
         "created_at": message.created_at,
         "read_at": message.read_at,
     }
+
 
 
 def get_active_supervisor(db: Session) -> User:
@@ -127,13 +145,16 @@ def get_active_supervisor(db: Session) -> User:
         .limit(1)
     )
 
+
     if supervisor_user is None:
         raise HTTPException(
             status_code=503,
             detail="No supervisor is available to receive incident reports",
         )
 
+
     return supervisor_user
+
 
 
 @router.post("/incidents", status_code=201)
@@ -150,6 +171,7 @@ def report(
             )
 
 
+
         member(
             db,
             data.conversation_id,
@@ -161,6 +183,7 @@ def report(
             if data.reported_guard_id
             else None
         )
+
 
 
         if (
@@ -175,7 +198,9 @@ def report(
             )
 
 
+
     supervisor_user = get_active_supervisor(db)
+
 
     incident = Incident(
         reported_by=user.id,
@@ -185,11 +210,14 @@ def report(
     )
 
 
+
     db.add(incident)
     db.commit()
 
 
+
     return output(incident)
+
 
 
 @router.get("/incidents/mine")
@@ -205,7 +233,9 @@ def mine(
     )
 
 
+
     return [output(incident) for incident in incidents]
+
 
 
 @router.get("/supervisor/incidents")
@@ -231,7 +261,9 @@ def supervisor_incidents(
     )
 
 
+
     return [output(incident) for incident in incidents]
+
 
 
 @router.post("/supervisor/incidents/{incident_id}/forward")
@@ -248,11 +280,13 @@ def forward_incident(
     )
 
 
+
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
+
 
 
     if incident.assigned_supervisor_id != user.id:
@@ -262,6 +296,7 @@ def forward_incident(
         )
 
 
+
     if incident.status != "PENDING":
         raise HTTPException(
             status_code=409,
@@ -269,7 +304,9 @@ def forward_incident(
         )
 
 
+
     forensic_user = db.get(User, data.forensic_officer_id)
+
 
     if (
         forensic_user is None
@@ -282,14 +319,18 @@ def forward_incident(
         )
 
 
+
     incident.status = "FORWARDED"
     incident.assigned_forensic_officer_id = forensic_user.id
     incident.reviewed_by = user.id
     incident.reviewed_at = now()
 
+
     db.commit()
 
+
     return output(incident)
+
 
 
 @router.get("/forensic/incidents")
@@ -314,7 +355,9 @@ def forensic_incidents(
     )
 
 
+
     return [output(incident) for incident in incidents]
+
 
 
 @router.post("/forensic/incidents/{incident_id}/classification")
@@ -331,11 +374,13 @@ def classify_incident(
     )
 
 
+
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
+
 
 
     if incident.assigned_forensic_officer_id != user.id:
@@ -345,6 +390,7 @@ def classify_incident(
         )
 
 
+
     if incident.status not in {"FORWARDED", "INVESTIGATING"}:
         raise HTTPException(
             status_code=409,
@@ -352,7 +398,9 @@ def classify_incident(
         )
 
 
+
     classification = data.classification.strip().upper()
+
 
     if classification not in {"CONFIRMED", "DISMISSED"}:
         raise HTTPException(
@@ -361,13 +409,17 @@ def classify_incident(
         )
 
 
+
     incident.forensic_classification = classification
     incident.forensic_notes = data.notes.strip()
     incident.status = "INVESTIGATING"
 
+
     db.commit()
 
+
     return output(incident)
+
 
 
 @router.post("/forensic/incidents/{incident_id}/report")
@@ -384,11 +436,13 @@ def generate_report(
     )
 
 
+
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
+
 
 
     if incident.assigned_forensic_officer_id != user.id:
@@ -398,6 +452,7 @@ def generate_report(
         )
 
 
+
     if incident.status != "INVESTIGATING":
         raise HTTPException(
             status_code=409,
@@ -405,18 +460,22 @@ def generate_report(
         )
 
 
+
     incident.forensic_report = data.report.strip()
     incident.status = "CLOSED"
 
+
     db.commit()
 
+
     return output(incident)
+
 
 
 @router.post("/admin/messages", status_code=201)
 def send_admin_message(
     data: AdminMessageInput,
-    user: User = Depends(current_user),
+    user: User = Depends(current),
     db: Session = Depends(get_db),
 ):
     if user.role not in {"SUPERVISOR", "FORENSIC_OFFICER"}:
@@ -425,8 +484,10 @@ def send_admin_message(
             detail="Only supervisors and forensic officers can message the admin",
         )
 
+
     if data.incident_id:
         incident = db.get(Incident, data.incident_id)
+
 
         if incident is None:
             raise HTTPException(
@@ -434,16 +495,20 @@ def send_admin_message(
                 detail="Incident not found",
             )
 
+
     message = AdminMessage(
         sender_id=user.id,
         incident_id=data.incident_id,
         message=data.message.strip(),
     )
 
+
     db.add(message)
     db.commit()
 
+
     return message_output(message)
+
 
 
 @router.get("/admin/messages")
@@ -457,7 +522,9 @@ def list_admin_messages(
         .limit(200)
     )
 
+
     return [message_output(message) for message in messages]
+
 
 
 @router.get("/admin/incidents")
@@ -472,7 +539,9 @@ def all_incidents(
     )
 
 
+
     return [output(incident) for incident in incidents]
+
 
 
 @router.post("/admin/incidents/{incident_id}/decision")
@@ -489,11 +558,13 @@ def decide(
     )
 
 
+
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
+
 
 
     if incident.status != "PENDING":
@@ -503,13 +574,17 @@ def decide(
         )
 
 
+
     incident.status = data.decision
     incident.reviewed_by = user.id
     incident.reviewed_at = now()
 
+
     db.commit()
 
+
     return output(incident)
+
 
 
 @router.post(
@@ -525,11 +600,13 @@ def request_recovery(
     incident = db.get(Incident, incident_id)
 
 
+
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
+
 
 
     if incident.status != "APPROVED":
@@ -539,6 +616,7 @@ def request_recovery(
         )
 
 
+
     if not incident.conversation_id:
         raise HTTPException(
             status_code=409,
@@ -546,10 +624,12 @@ def request_recovery(
         )
 
 
+
     existing = db.scalar(
         select(RecoveryRequest)
         .where(RecoveryRequest.incident_id == incident_id)
     )
+
 
 
     if existing is not None:
@@ -559,6 +639,7 @@ def request_recovery(
         )
 
 
+
     recovery_request = RecoveryRequest(
         incident_id=incident_id,
         requested_by=user.id,
@@ -566,11 +647,14 @@ def request_recovery(
     )
 
 
+
     db.add(recovery_request)
     db.commit()
 
 
+
     return recovery_output(recovery_request)
+
 
 
 @router.get("/admin/recovery-requests")
@@ -585,7 +669,9 @@ def list_recovery_requests(
     )
 
 
+
     return [recovery_output(request) for request in requests]
+
 
 
 @router.get("/admin/guards")
@@ -600,7 +686,9 @@ def list_guards(
     )
 
 
+
     return [public_user(user) for user in users]
+
 
 
 @router.patch("/admin/guards/{user_id}/status")
@@ -613,6 +701,7 @@ def status(
     target = db.get(User, user_id)
 
 
+
     if target is None or target.role != "GUARD":
         raise HTTPException(
             status_code=404,
@@ -620,10 +709,13 @@ def status(
         )
 
 
+
     target.active = data.active
     db.commit()
 
+
     return public_user(target)
+
 
 
 @router.post("/admin/incidents/{incident_id}/reconstruct")
@@ -635,6 +727,7 @@ def reconstruct(
     incident = db.get(Incident, incident_id)
 
 
+
     if incident is None:
         raise HTTPException(
             status_code=404,
@@ -642,11 +735,13 @@ def reconstruct(
         )
 
 
+
     if incident.status != "APPROVED":
         raise HTTPException(
             status_code=409,
             detail="Incident must be approved",
         )
+
 
 
     raise HTTPException(
