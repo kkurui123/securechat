@@ -21,7 +21,7 @@ class UserRoleInput(BaseModel):
 
     role: str = Field(
         min_length=4,
-        max_length=10,
+        max_length=20,
     )
 
 
@@ -33,6 +33,7 @@ def user_dict(user: User) -> dict:
         "phone": user.phone,
         "zone": user.zone,
         "role": user.role,
+        "status": user.status,
         "active": user.active,
         "is_suspended": user.is_suspended,
         "profile_photo_url": user.profile_photo_url,
@@ -123,10 +124,18 @@ def change_user_role(
     role = data.role.strip().upper()
 
 
-    if role not in {"GUARD", "ADMIN"}:
+    if role not in {
+        "GUARD",
+        "SUPERVISOR",
+        "FORENSIC_OFFICER",
+        "ADMIN",
+    }:
         raise HTTPException(
             status_code=422,
-            detail="Role must be GUARD or ADMIN",
+            detail=(
+                "Role must be GUARD, SUPERVISOR, "
+                "FORENSIC_OFFICER, or ADMIN"
+            ),
         )
 
 

@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Literal
+
 
 from pydantic import (
     BaseModel,
@@ -10,23 +12,29 @@ from pydantic import (
 )
 
 
+
 # =========================================================
 # GUARD REGISTRATION
 # =========================================================
 
+
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
     full_name: str = Field(
         min_length=2,
         max_length=120,
     )
 
+
     email: EmailStr
+
 
     phone: str = Field(
         pattern=r"^[0-9]{10}$",
     )
+
 
     zone: Literal[
         "Gate A",
@@ -36,15 +44,18 @@ class Registration(BaseModel):
         "Gate E",
     ]
 
+
     password: str = Field(
         min_length=12,
         max_length=128,
     )
 
+
     confirm_password: str = Field(
         min_length=12,
         max_length=128,
     )
+
 
     @field_validator("full_name", mode="before")
     @classmethod
@@ -52,7 +63,9 @@ class Registration(BaseModel):
         if isinstance(value, str):
             return " ".join(value.split())
 
+
         return value
+
 
     @model_validator(mode="after")
     def passwords_match(self):
@@ -61,15 +74,19 @@ class Registration(BaseModel):
                 "Passwords do not match"
             )
 
+
         return self
+
 
 
 # =========================================================
 # GUARD / ADMIN LOGIN
 # =========================================================
 
+
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
     # Guard: email or phone.
     # Admin: email.
@@ -78,18 +95,22 @@ class Login(BaseModel):
         max_length=320,
     )
 
+
     password: str = Field(
         min_length=1,
         max_length=128,
     )
 
 
+
 # =========================================================
 # CREATE OR REOPEN A CONVERSATION
 # =========================================================
 
+
 class ConversationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
     guard_id: str = Field(
         min_length=36,
@@ -97,12 +118,15 @@ class ConversationInput(BaseModel):
     )
 
 
+
 # =========================================================
 # ENCRYPTED MESSAGE
 # =========================================================
 
+
 class MessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
     client_message_id: str = Field(
         pattern=(
@@ -114,6 +138,7 @@ class MessageInput(BaseModel):
         ),
     )
 
+
     # Current Flutter code uses TEXT for all encrypted payloads.
     # The actual type—text, photo, or file—is inside the
     # encrypted JSON content.
@@ -123,6 +148,7 @@ class MessageInput(BaseModel):
         "PHOTO",
     ]
 
+
     # Base64-encoded encrypted envelope.
     # The service also checks its decoded size.
     ciphertext: str = Field(
@@ -131,17 +157,54 @@ class MessageInput(BaseModel):
     )
 
 
+
 # =========================================================
 # GUARD INCIDENT REPORT
 # =========================================================
 
+
 class IncidentInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
     report_type: Literal[
         "CONVERSATION",
         "GUARD",
+        "SECURITY_INCIDENT",
+        "EXAM_SECURITY",
+        "OTHER",
     ]
+
+
+    title: str = Field(
+        min_length=3,
+        max_length=160,
+    )
+
+
+    description: str = Field(
+        min_length=5,
+        max_length=4000,
+    )
+
+
+    location: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=160,
+    )
+
+
+    incident_time: datetime | None = None
+
+
+    priority: Literal[
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL",
+    ] = "MEDIUM"
+
 
     conversation_id: str | None = Field(
         default=None,
@@ -149,24 +212,164 @@ class IncidentInput(BaseModel):
         max_length=36,
     )
 
+
     reported_guard_id: str | None = Field(
         default=None,
         min_length=36,
         max_length=36,
     )
 
-    reason: str = Field(
+
+
+# =========================================================
+# SUPERVISOR INCIDENT REVIEW
+# =========================================================
+
+
+class SupervisorReviewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    decision: Literal[
+        "APPROVE",
+        "REJECT",
+        "CLOSE",
+    ]
+
+
+    notes: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4000,
+    )
+
+
+    rejection_reason: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=1000,
+    )
+
+
+
+# =========================================================
+# SUPERVISOR FORWARD TO FORENSICS
+# =========================================================
+
+
+class ForwardToForensicsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    forensic_officer_id: str = Field(
+        min_length=36,
+        max_length=36,
+    )
+
+
+    notes: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4000,
+    )
+
+
+
+# =========================================================
+# FORENSIC CLASSIFICATION
+# =========================================================
+
+
+class ForensicClassificationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    classification: Literal[
+        "EXAM_SECURITY_BREACH",
+        "GUARD_MISCONDUCT",
+        "DATA_BREACH",
+        "UNAUTHORIZED_ACCESS",
+        "MESSAGE_TAMPERING",
+        "FALSE_REPORT",
+        "OTHER",
+    ]
+
+
+    notes: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4000,
+    )
+
+
+
+# =========================================================
+# FORENSIC REPORT GENERATION
+# =========================================================
+
+
+class ForensicReportInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    summary: str = Field(
+        min_length=5,
+        max_length=8000,
+    )
+
+
+    findings: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    recommendations: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+
+# =========================================================
+# SUPERVISOR MESSAGE TO ADMIN
+# =========================================================
+
+
+class SupervisorAdminMessageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    incident_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+    )
+
+
+    subject: str = Field(
+        min_length=3,
+        max_length=160,
+    )
+
+
+    message: str = Field(
         min_length=5,
         max_length=4000,
     )
+
 
 
 # =========================================================
 # ADMIN INCIDENT DECISION
 # =========================================================
 
+
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
 
     decision: Literal[
         "APPROVED",
@@ -174,11 +377,37 @@ class Decision(BaseModel):
     ]
 
 
+
 # =========================================================
 # ADMIN GUARD ACCOUNT STATUS
 # =========================================================
 
+
 class StatusInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+
     active: bool
+
+
+
+# =========================================================
+# ADMIN GUARD APPROVAL
+# =========================================================
+
+
+class GuardApprovalInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    decision: Literal[
+        "APPROVE",
+        "REJECT",
+    ]
+
+
+    rejection_reason: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=1000,
+    )

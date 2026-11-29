@@ -56,3 +56,15 @@ def guard(user: User = Depends(current)):
     if user.role != "GUARD":
         raise HTTPException(403, "Guard access required")
     return user
+
+
+def supervisor(user: User = Depends(current)):
+    if user.role != "SUPERVISOR":
+        raise HTTPException(403, "Supervisor access required")
+    return user
+
+
+def forensic_officer(user: User = Depends(current)):
+    if user.role != "FORENSIC_OFFICER":
+        raise HTTPException(403, "Forensic officer access required")
+    return user

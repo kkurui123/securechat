@@ -39,8 +39,19 @@ def public_user(user):
         "phone": user.phone,
         "zone": user.zone,
         "role": user.role,
+        "status": user.status,
         "active": user.active,
     }
+
+
+def require_supervisor(user: User) -> User:
+    if user.role != "SUPERVISOR":
+        raise HTTPException(
+            status_code=403,
+            detail="Supervisor access required",
+        )
+
+    return user
 
 
 def hash_reset_code(code):
@@ -189,6 +200,8 @@ def register(
         zone=data.zone,
         password_hash=passwords.hash(data.password),
         role="GUARD",
+        status="PENDING_APPROVAL",
+        active=False,
     )
 
     db.add(user)
@@ -233,6 +246,18 @@ def login(
             detail="Invalid email/phone or password",
         )
 
+    if user.status == "PENDING_APPROVAL":
+        raise HTTPException(
+            status_code=403,
+            detail="Your account is awaiting supervisor approval",
+        )
+
+    if user.status == "REJECTED":
+        raise HTTPException(
+            status_code=403,
+            detail="Your registration request was rejected",
+        )
+
     return {
         "access_token": token(user),
         "token_type": "bearer",
@@ -245,6 +270,100 @@ def login(
 def me(
     user: User = Depends(current),
 ):
+    return public_user(user)
+
+
+@router.get("/supervisor/pending-registrations")
+def pending_registrations(
+    supervisor: User = Depends(current),
+    db: Session = Depends(get_db),
+):
+    require_supervisor(supervisor)
+
+    users = db.scalars(
+        select(User)
+        .where(
+            User.role == "GUARD",
+            User.status == "PENDING_APPROVAL",
+        )
+        .order_by(User.email.asc())
+    ).all()
+
+    return [
+        public_user(user)
+        for user in users
+    ]
+
+
+@router.post("/supervisor/registrations/{user_id}/approve")
+def approve_registration(
+    user_id: str,
+    supervisor: User = Depends(current),
+    db: Session = Depends(get_db),
+):
+    require_supervisor(supervisor)
+
+    user = db.get(User, user_id)
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Registration request not found",
+        )
+
+    if user.role != "GUARD":
+        raise HTTPException(
+            status_code=400,
+            detail="Only guard registrations can be approved",
+        )
+
+    if user.status != "PENDING_APPROVAL":
+        raise HTTPException(
+            status_code=409,
+            detail="This registration request is not pending",
+        )
+
+    user.status = "ACTIVE"
+    user.active = True
+
+    db.commit()
+
+    return public_user(user)
+
+
+@router.post("/supervisor/registrations/{user_id}/reject")
+def reject_registration(
+    user_id: str,
+    supervisor: User = Depends(current),
+    db: Session = Depends(get_db),
+):
+    require_supervisor(supervisor)
+
+    user = db.get(User, user_id)
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Registration request not found",
+        )
+
+    if user.role != "GUARD":
+        raise HTTPException(
+            status_code=400,
+            detail="Only guard registrations can be rejected",
+        )
+
+    if user.status != "PENDING_APPROVAL":
+        raise HTTPException(
+            status_code=409,
+            detail="This registration request is not pending",
+        )
+
+    user.status = "REJECTED"
+    user.active = False
+
+    db.commit()
+
     return public_user(user)
 
 

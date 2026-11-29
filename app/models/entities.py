@@ -74,9 +74,17 @@ class User(Base):
 
 
     role: Mapped[str] = mapped_column(
-        String(10),
+        String(20),
         default="GUARD",
         nullable=False,
+    )
+
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="ACTIVE",
+        nullable=False,
+        server_default=text("'ACTIVE'"),
     )
 
 
@@ -95,8 +103,6 @@ class User(Base):
     )
 
 
-    # Public X25519 key only.
-    # Private keys remain on the Guard's device.
     encryption_public_key: Mapped[str | None] = mapped_column(
         String(44),
         nullable=True,
@@ -197,9 +203,6 @@ class Message(Base):
     )
 
 
-    # Current Flutter code uses TEXT as the outer transport
-    # kind for text, photos, and files. The actual content type
-    # is inside the encrypted JSON payload.
     kind: Mapped[str] = mapped_column(
         String(10),
         nullable=False,
@@ -219,14 +222,12 @@ class Message(Base):
     )
 
 
-    # NULL means the recipient has not received the message yet.
     delivered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
 
 
-    # NULL means the recipient has not read the message yet.
     read_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -256,7 +257,7 @@ class Incident(Base):
 
 
     report_type: Mapped[str] = mapped_column(
-        String(20),
+        String(30),
         nullable=False,
     )
 
@@ -283,6 +284,7 @@ class Incident(Base):
         String(20),
         default="PENDING",
         nullable=False,
+        server_default=text("'PENDING'"),
     )
 
 
@@ -294,6 +296,36 @@ class Incident(Base):
 
     reviewed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    assigned_supervisor_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+
+    assigned_forensic_officer_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+
+    forensic_classification: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+
+    forensic_notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    forensic_report: Mapped[str | None] = mapped_column(
+        Text,
         nullable=True,
     )
 
@@ -391,8 +423,6 @@ class PasswordResetCode(Base):
     )
 
 
-    # Only the SHA-256 hash of the 6-digit code is stored.
-    # The actual code is sent only to the user's email address.
     code_hash: Mapped[str] = mapped_column(
         String(64),
         index=True,
@@ -414,6 +444,106 @@ class PasswordResetCode(Base):
 
 
     used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+# =========================================================
+# ADMIN MESSAGES
+# =========================================================
+
+
+class AdminMessage(Base):
+    __tablename__ = "admin_messages"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    sender_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    incident_id: Mapped[str | None] = mapped_column(
+        ForeignKey("incidents.id"),
+        nullable=True,
+    )
+
+
+    message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+# =========================================================
+# DIRECT MESSAGES
+# =========================================================
+
+
+class DirectMessage(Base):
+    __tablename__ = "direct_messages"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    sender_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    recipient_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    incident_id: Mapped[str | None] = mapped_column(
+        ForeignKey("incidents.id"),
+        nullable=True,
+    )
+
+
+    message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+    read_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
