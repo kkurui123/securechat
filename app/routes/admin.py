@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 
 from app.core.database import get_db
-from app.core.security import hash_password
-from app.guards.auth import admin
+from app.guards.auth import admin, passwords
 from app.models.entities import User
 
 
@@ -127,14 +127,25 @@ def _create_staff_account(
         phone=data.phone.strip(),
         zone=data.zone.strip(),
         role=role,
-        password_hash=hash_password(data.password),
+        password_hash=passwords.hash(data.password),
+        status="ACTIVE",
         active=True,
         is_suspended=False,
     )
 
 
     db.add(user)
-    db.commit()
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=409,
+            detail="Account unavailable with these details",
+        ) from None
+
     db.refresh(user)
 
 
@@ -162,7 +173,7 @@ def list_users(
     return [user_dict(item) for item in users]
 
 
-@router.post("/supervisors")
+@router.post("/supervisors", status_code=201)
 def create_supervisor(
     data: StaffAccountInput,
     user: User = Depends(admin),
@@ -178,7 +189,7 @@ def create_supervisor(
     return user_dict(created_user)
 
 
-@router.post("/forensic-officers")
+@router.post("/forensic-officers", status_code=201)
 def create_forensic_officer(
     data: StaffAccountInput,
     user: User = Depends(admin),
