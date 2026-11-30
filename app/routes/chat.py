@@ -527,14 +527,13 @@ def run_in_threadpool_sync_publish(
 @router.get("/conversations/{conversation_id}/messages")
 def get_messages(
     conversation_id: str,
+    before_id: int | None = Query(
+        default=None,
+    ),
     limit: int = Query(
-        default=50,
+        default=30,
         ge=1,
         le=100,
-    ),
-    offset: int = Query(
-        default=0,
-        ge=0,
     ),
     user: User = Depends(guard),
     db: Session = Depends(get_db),
@@ -551,22 +550,34 @@ def get_messages(
         .where(
             Message.conversation_id == conversation_id
         )
-        .order_by(
-            Message.created_at.desc(),
-            Message.id.desc(),
-        )
-        .offset(offset)
-        .limit(limit)
     )
+
+
+    if before_id is not None:
+        statement = statement.where(
+            Message.id < before_id
+        )
+
+
+    statement = statement.order_by(
+        Message.created_at.desc(),
+        Message.id.desc(),
+    ).limit(limit)
 
 
     messages = db.scalars(statement)
 
 
-    return [
+    rows = [
         message_dict(message)
         for message in messages
     ]
+
+
+    rows.reverse()
+
+
+    return rows
 
 
 
