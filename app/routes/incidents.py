@@ -163,6 +163,13 @@ def report(
     user: User = Depends(guard),
     db: Session = Depends(get_db),
 ):
+    general_incident_types = {
+        "SECURITY_INCIDENT",
+        "EXAM_SECURITY",
+        "OTHER",
+    }
+
+
     if data.report_type == "CONVERSATION":
         if not data.conversation_id or data.reported_guard_id:
             raise HTTPException(
@@ -171,19 +178,18 @@ def report(
             )
 
 
-
         member(
             db,
             data.conversation_id,
             user,
         )
-    else:
+
+    elif data.report_type == "GUARD":
         target = (
             db.get(User, data.reported_guard_id)
             if data.reported_guard_id
             else None
         )
-
 
 
         if (
@@ -197,6 +203,21 @@ def report(
                 detail="Select another Guard only",
             )
 
+    elif data.report_type in general_incident_types:
+        if data.conversation_id or data.reported_guard_id:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "A general incident report cannot include a "
+                    "conversation or another Guard"
+                ),
+            )
+
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid incident report type",
+        )
 
 
     supervisor_user = get_active_supervisor(db)
@@ -210,10 +231,8 @@ def report(
     )
 
 
-
     db.add(incident)
     db.commit()
-
 
 
     return output(incident)
@@ -231,7 +250,6 @@ def mine(
         .order_by(Incident.created_at.desc())
         .limit(200)
     )
-
 
 
     return [output(incident) for incident in incidents]
@@ -261,7 +279,6 @@ def supervisor_incidents(
     )
 
 
-
     return [output(incident) for incident in incidents]
 
 
@@ -280,13 +297,11 @@ def forward_incident(
     )
 
 
-
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
-
 
 
     if incident.assigned_supervisor_id != user.id:
@@ -296,13 +311,11 @@ def forward_incident(
         )
 
 
-
     if incident.status != "PENDING":
         raise HTTPException(
             status_code=409,
             detail="Only pending incidents can be forwarded",
         )
-
 
 
     forensic_user = db.get(User, data.forensic_officer_id)
@@ -317,7 +330,6 @@ def forward_incident(
             status_code=422,
             detail="Select an active forensic officer",
         )
-
 
 
     incident.status = "FORWARDED"
@@ -355,7 +367,6 @@ def forensic_incidents(
     )
 
 
-
     return [output(incident) for incident in incidents]
 
 
@@ -374,13 +385,11 @@ def classify_incident(
     )
 
 
-
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
-
 
 
     if incident.assigned_forensic_officer_id != user.id:
@@ -390,13 +399,11 @@ def classify_incident(
         )
 
 
-
     if incident.status not in {"FORWARDED", "INVESTIGATING"}:
         raise HTTPException(
             status_code=409,
             detail="This incident cannot be classified now",
         )
-
 
 
     classification = data.classification.strip().upper()
@@ -407,7 +414,6 @@ def classify_incident(
             status_code=422,
             detail="Classification must be CONFIRMED or DISMISSED",
         )
-
 
 
     incident.forensic_classification = classification
@@ -436,13 +442,11 @@ def generate_report(
     )
 
 
-
     if incident is None:
         raise HTTPException(
             status_code=404,
             detail="Incident not found",
         )
-
 
 
     if incident.assigned_forensic_officer_id != user.id:
@@ -452,13 +456,11 @@ def generate_report(
         )
 
 
-
     if incident.status != "INVESTIGATING":
         raise HTTPException(
             status_code=409,
             detail="Classify the incident before generating a report",
         )
-
 
 
     incident.forensic_report = data.report.strip()
@@ -539,7 +541,6 @@ def all_incidents(
     )
 
 
-
     return [output(incident) for incident in incidents]
 
 
@@ -558,7 +559,6 @@ def decide(
     )
 
 
-
     if incident is None:
         raise HTTPException(
             status_code=404,
@@ -566,13 +566,11 @@ def decide(
         )
 
 
-
     if incident.status != "PENDING":
         raise HTTPException(
             status_code=409,
             detail="Incident already reviewed",
         )
-
 
 
     incident.status = data.decision
@@ -669,7 +667,6 @@ def list_recovery_requests(
     )
 
 
-
     return [recovery_output(request) for request in requests]
 
 
@@ -684,7 +681,6 @@ def list_guards(
         .where(User.role == "GUARD")
         .limit(200)
     )
-
 
 
     return [public_user(user) for user in users]
