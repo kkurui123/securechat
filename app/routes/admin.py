@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 
 from app.core.database import get_db
+from app.core.security import hash_password
 from app.guards.auth import admin
 from app.models.entities import User
 
@@ -25,6 +26,36 @@ class UserRoleInput(BaseModel):
     )
 
 
+class StaffAccountInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    full_name: str = Field(
+        min_length=3,
+        max_length=120,
+    )
+    email: str = Field(
+        min_length=5,
+        max_length=180,
+    )
+    phone: str = Field(
+        min_length=7,
+        max_length=25,
+    )
+    zone: str = Field(
+        min_length=1,
+        max_length=60,
+    )
+    password: str = Field(
+        min_length=8,
+        max_length=128,
+    )
+    confirm_password: str = Field(
+        min_length=8,
+        max_length=128,
+    )
+
+
 def user_dict(user: User) -> dict:
     return {
         "id": user.id,
@@ -38,6 +69,76 @@ def user_dict(user: User) -> dict:
         "is_suspended": user.is_suspended,
         "profile_photo_url": user.profile_photo_url,
     }
+
+
+def _validate_staff_account(
+    data: StaffAccountInput,
+    db: Session,
+) -> None:
+    email = data.email.strip().lower()
+    phone = data.phone.strip()
+
+
+    if data.password != data.confirm_password:
+        raise HTTPException(
+            status_code=422,
+            detail="Passwords do not match",
+        )
+
+
+    existing_email = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+
+    if existing_email is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists",
+        )
+
+
+    existing_phone = db.scalar(
+        select(User).where(User.phone == phone)
+    )
+
+
+    if existing_phone is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this phone number already exists",
+        )
+
+
+def _create_staff_account(
+    data: StaffAccountInput,
+    role: str,
+    db: Session,
+) -> User:
+    _validate_staff_account(
+        data,
+        db,
+    )
+
+
+    user = User(
+        full_name=data.full_name.strip(),
+        email=data.email.strip().lower(),
+        phone=data.phone.strip(),
+        zone=data.zone.strip(),
+        role=role,
+        password_hash=hash_password(data.password),
+        active=True,
+        is_suspended=False,
+    )
+
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+
+    return user
 
 
 @router.get("/users")
@@ -59,6 +160,38 @@ def list_users(
 
 
     return [user_dict(item) for item in users]
+
+
+@router.post("/supervisors")
+def create_supervisor(
+    data: StaffAccountInput,
+    user: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    created_user = _create_staff_account(
+        data,
+        "SUPERVISOR",
+        db,
+    )
+
+
+    return user_dict(created_user)
+
+
+@router.post("/forensic-officers")
+def create_forensic_officer(
+    data: StaffAccountInput,
+    user: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    created_user = _create_staff_account(
+        data,
+        "FORENSIC_OFFICER",
+        db,
+    )
+
+
+    return user_dict(created_user)
 
 
 @router.patch("/users/{user_id}/suspend")
