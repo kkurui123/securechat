@@ -648,4 +648,13 @@ def reconstruct(
     if incident.status != "APPROVED":
         raise HTTPException(
             status_code=409,
-            detail="Incident
+            detail="Incident must be approved",
+        )
+
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            "Recovery cryptography is not configured. Approval cannot "
+            "decrypt end-to-end encrypted content."
+        ),
+    )
