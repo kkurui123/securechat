@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 
 from app.core.database import get_db
-from app.guards.auth import admin, passwords
+from app.guards.auth import admin, supervisor, passwords
 from app.models.entities import User
 
 
@@ -203,6 +203,36 @@ def create_forensic_officer(
 
 
     return user_dict(created_user)
+
+
+@router.get("/supervisor/forensic-officers")
+def list_forensic_officers(
+    user: User = Depends(supervisor),
+    db: Session = Depends(get_db),
+):
+    officers = db.scalars(
+        select(User)
+        .where(
+            User.role == "FORENSIC_OFFICER",
+            User.active.is_(True),
+            User.is_suspended.is_(False),
+        )
+        .order_by(User.full_name.asc().nulls_last())
+        .limit(200)
+    )
+
+
+    return [
+        {
+            "id": officer.id,
+            "full_name": officer.full_name,
+            "email": officer.email,
+            "phone": officer.phone,
+            "zone": officer.zone,
+            "role": officer.role,
+        }
+        for officer in officers
+    ]
 
 
 @router.patch("/users/{user_id}/suspend")
