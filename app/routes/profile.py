@@ -3,6 +3,7 @@ import uuid
 
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,6 +37,24 @@ cloudinary.config(
 
 
 
+class ProfileUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    full_name: str = Field(
+        min_length=3,
+        max_length=120,
+    )
+    email: str = Field(
+        min_length=5,
+        max_length=180,
+    )
+    phone: str = Field(
+        min_length=7,
+        max_length=25,
+    )
+
+
 def detect_image_type(contents: bytes) -> tuple[str, str] | None:
     if contents.startswith(b"\xff\xd8\xff"):
         return "image/jpeg", "jpg"
@@ -54,6 +73,106 @@ def detect_image_type(contents: bytes) -> tuple[str, str] | None:
 
 
     return None
+
+
+
+@router.patch("/me/profile")
+def update_profile(
+    data: ProfileUpdateInput,
+    user: User = Depends(current),
+    db: Session = Depends(get_db),
+):
+    if user.role not in {
+        "GUARD",
+        "SUPERVISOR",
+        "FORENSIC_OFFICER",
+        "ADMIN",
+    }:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Profile updates are not available "
+                "for this role"
+            ),
+        )
+
+
+    full_name = data.full_name.strip()
+    email = data.email.strip().lower()
+    phone = data.phone.strip()
+
+
+    existing_email = db.scalar(
+        select(User).where(
+            User.email == email,
+            User.id != user.id,
+        )
+    )
+
+
+    if existing_email is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "An account with this email "
+                "already exists"
+            ),
+        )
+
+
+    existing_phone = db.scalar(
+        select(User).where(
+            User.phone == phone,
+            User.id != user.id,
+        )
+    )
+
+
+    if existing_phone is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "An account with this phone "
+                "number already exists"
+            ),
+        )
+
+
+    account = db.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+    )
+
+
+    if account is None or not account.active:
+        raise HTTPException(
+            status_code=403,
+            detail="Active account required.",
+        )
+
+
+    account.full_name = full_name
+    account.email = email
+    account.phone = phone
+
+
+    db.commit()
+    db.refresh(account)
+
+
+    return {
+        "id": account.id,
+        "full_name": account.full_name,
+        "email": account.email,
+        "phone": account.phone,
+        "zone": account.zone,
+        "role": account.role,
+        "status": account.status,
+        "active": account.active,
+        "is_suspended": account.is_suspended,
+        "profile_photo_url": account.profile_photo_url,
+    }
 
 
 
