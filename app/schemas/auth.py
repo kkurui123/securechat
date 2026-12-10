@@ -411,3 +411,308 @@ class GuardApprovalInput(BaseModel):
         min_length=3,
         max_length=1000,
     )
+
+
+
+# =========================================================
+# SUPERVISOR REQUESTS EVIDENCE FROM GUARD
+# =========================================================
+
+
+class EvidenceRequestInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    request_message: str = Field(
+        min_length=5,
+        max_length=2000,
+    )
+
+
+    requested_from: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+    )
+
+
+
+# =========================================================
+# GUARD UPLOADS EVIDENCE
+# =========================================================
+
+
+class EvidenceUploadInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    request_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+    )
+
+
+    evidence_type: Literal[
+        "PHOTO",
+        "DOCUMENT",
+        "VIDEO",
+        "AUDIO",
+        "DEVICE_LOG",
+        "CCTV",
+        "OTHER",
+    ] = "OTHER"
+
+
+    file_name: str = Field(
+        min_length=1,
+        max_length=255,
+    )
+
+
+    file_url: str = Field(
+        min_length=1,
+        max_length=2000,
+    )
+
+
+    file_hash: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=256,
+    )
+
+
+    description: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2000,
+    )
+
+
+    collected_at: datetime | None = None
+
+
+
+# =========================================================
+# FORENSIC EVIDENCE EXAMINATION
+# =========================================================
+
+
+class EvidenceExaminationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    examination_type: Literal[
+        "FILE_ANALYSIS",
+        "METADATA",
+        "IMAGE_ANALYSIS",
+        "LOG_ANALYSIS",
+        "HASH_VERIFICATION",
+        "VIDEO_ANALYSIS",
+        "AUDIO_ANALYSIS",
+        "OTHER",
+    ] = "OTHER"
+
+
+    tool_used: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+    )
+
+
+    findings: str = Field(
+        min_length=5,
+        max_length=8000,
+    )
+
+
+    result_hash: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=256,
+    )
+
+
+    started_at: datetime | None = None
+
+
+    completed_at: datetime | None = None
+
+
+
+# =========================================================
+# INCIDENT TIMELINE EVENT
+# =========================================================
+
+
+class TimelineEventInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    event_time: datetime
+
+
+    title: str = Field(
+        min_length=2,
+        max_length=200,
+    )
+
+
+    description: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4000,
+    )
+
+
+    source_type: Literal[
+        "EVIDENCE",
+        "WITNESS",
+        "CCTV",
+        "LOG",
+        "SYSTEM",
+        "GUARD_REPORT",
+        "OTHER",
+    ] = "OTHER"
+
+
+    source_reference: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=500,
+    )
+
+
+
+# =========================================================
+# FORENSIC DRAFT SAVE
+# =========================================================
+
+
+class ForensicDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    classification: Literal[
+        "EXAM_SECURITY_BREACH",
+        "GUARD_MISCONDUCT",
+        "DATA_BREACH",
+        "UNAUTHORIZED_ACCESS",
+        "MESSAGE_TAMPERING",
+        "FALSE_REPORT",
+        "OTHER",
+    ] | None = None
+
+
+    summary: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    notes: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    conclusion: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    recommendations: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    report_text: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=12000,
+    )
+
+
+
+# =========================================================
+# FORENSIC FINAL REPORT SUBMISSION
+# =========================================================
+
+
+class ForensicSubmitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    classification: Literal[
+        "EXAM_SECURITY_BREACH",
+        "GUARD_MISCONDUCT",
+        "DATA_BREACH",
+        "UNAUTHORIZED_ACCESS",
+        "MESSAGE_TAMPERING",
+        "FALSE_REPORT",
+        "OTHER",
+    ]
+
+
+    summary: str = Field(
+        min_length=10,
+        max_length=8000,
+    )
+
+
+    notes: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    conclusion: str = Field(
+        min_length=10,
+        max_length=8000,
+    )
+
+
+    recommendations: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=8000,
+    )
+
+
+    report_text: str = Field(
+        min_length=20,
+        max_length=12000,
+    )
+
+
+
+# =========================================================
+# SUPERVISOR FINAL DECISION
+# =========================================================
+
+
+class SupervisorFinalDecisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+    decision: Literal[
+        "CLOSE",
+        "REQUEST_FURTHER_INVESTIGATION",
+        "ESCALATE",
+    ]
+
+
+    comment: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=4000,
+    )

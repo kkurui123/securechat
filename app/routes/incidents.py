@@ -5,9 +5,24 @@ from sqlalchemy.orm import Session
 
 
 from app.core.database import get_db
-from app.models.entities import User, Incident, RecoveryRequest, AdminMessage, now
-from app.schemas.auth import IncidentInput, Decision, StatusInput
-from app.guards.auth import guard, admin, supervisor, forensic_officer, current
+from app.models.entities import (
+    AdminMessage,
+    EvidenceCustodyLog,
+    EvidenceRequest,
+    Incident,
+    IncidentEvidence,
+    IncidentTimeline,
+    RecoveryRequest,
+    User,
+    now,
+)
+from app.schemas.auth import (
+    Decision,
+    EvidenceUploadInput,
+    IncidentInput,
+    StatusInput,
+)
+from app.guards.auth import guard, admin, current
 from app.services.chat import member
 from app.routes.auth import public_user
 
@@ -25,46 +40,16 @@ class RecoveryRequestInput(BaseModel):
     )
 
 
-class ForwardInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-    forensic_officer_id: str = Field(
-        min_length=36,
-        max_length=36,
-    )
-
-
-class ClassificationInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-    classification: str = Field(
-        min_length=3,
-        max_length=20,
-    )
-
-    notes: str = Field(
-        min_length=10,
-        max_length=5000,
-    )
-
-
-class ReportInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-    report: str = Field(
-        min_length=20,
-        max_length=10000,
-    )
-
-
 class AdminMessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
     incident_id: str | None = None
+
+    subject: str = Field(
+        min_length=3,
+        max_length=160,
+    )
 
     message: str = Field(
         min_length=5,
@@ -83,10 +68,18 @@ def output(incident: Incident) -> dict:
         "status": incident.status,
         "reviewed_by": incident.reviewed_by,
         "assigned_supervisor_id": incident.assigned_supervisor_id,
-        "assigned_forensic_officer_id": incident.assigned_forensic_officer_id,
+        "assigned_forensic_officer_id": (
+            incident.assigned_forensic_officer_id
+        ),
+        "forensic_officer_id": incident.forensic_officer_id,
         "forensic_classification": incident.forensic_classification,
         "forensic_notes": incident.forensic_notes,
         "forensic_report": incident.forensic_report,
+        "forwarded_at": incident.forwarded_at,
+        "closed_at": incident.closed_at,
+        "supervisor_decision": incident.supervisor_decision,
+        "supervisor_comment": incident.supervisor_comment,
+        "supervisor_reviewed_at": incident.supervisor_reviewed_at,
         "created_at": incident.created_at,
         "reviewed_at": incident.reviewed_at,
     }
@@ -115,6 +108,36 @@ def message_output(message: AdminMessage) -> dict:
     }
 
 
+def evidence_output(item: IncidentEvidence) -> dict:
+    return {
+        "id": item.id,
+        "incident_id": item.incident_id,
+        "request_id": item.request_id,
+        "uploaded_by": item.uploaded_by,
+        "evidence_type": item.evidence_type,
+        "file_name": item.file_name,
+        "file_url": item.file_url,
+        "file_hash": item.file_hash,
+        "description": item.description,
+        "collected_at": item.collected_at,
+        "uploaded_at": item.uploaded_at,
+        "custody_status": item.custody_status,
+    }
+
+
+def request_output(item: EvidenceRequest) -> dict:
+    return {
+        "id": item.id,
+        "incident_id": item.incident_id,
+        "requested_by": item.requested_by,
+        "requested_from": item.requested_from,
+        "request_message": item.request_message,
+        "status": item.status,
+        "created_at": item.created_at,
+        "responded_at": item.responded_at,
+    }
+
+
 def get_active_supervisor(db: Session) -> User:
     supervisor_user = db.scalar(
         select(User)
@@ -134,6 +157,35 @@ def get_active_supervisor(db: Session) -> User:
         )
 
     return supervisor_user
+
+
+def add_timeline(
+    db: Session,
+    incident: Incident,
+    actor: User,
+    title: str,
+    description: str | None = None,
+    source_type: str = "SYSTEM",
+    source_reference: str | None = None,
+) -> IncidentTimeline:
+    event = IncidentTimeline(
+        incident_id=incident.id,
+        event_time=now(),
+        title=title,
+        description=description,
+        source_type=source_type,
+        source_reference=source_reference,
+        created_by=actor.id,
+    )
+
+    db.add(event)
+
+    return event
+
+
+# =========================================================
+# GUARD INCIDENT REPORT
+# =========================================================
 
 
 @router.post("/incidents", status_code=201)
@@ -219,13 +271,28 @@ def report(
     incident = Incident(
         reported_by=user.id,
         report_type=data.report_type,
+        conversation_id=data.conversation_id,
+        reported_guard_id=data.reported_guard_id,
         reason=reason,
-        status="PENDING",
+        status="REPORTED",
         assigned_supervisor_id=supervisor_user.id,
     )
 
     db.add(incident)
+    db.flush()
+
+    add_timeline(
+        db=db,
+        incident=incident,
+        actor=user,
+        title="Incident reported by guard",
+        description=reason,
+        source_type="GUARD_REPORT",
+        source_reference=user.id,
+    )
+
     db.commit()
+    db.refresh(incident)
 
     return output(incident)
 
@@ -245,43 +312,85 @@ def mine(
     return [output(incident) for incident in incidents]
 
 
-@router.get("/supervisor/incidents")
-def supervisor_incidents(
-    user: User = Depends(supervisor),
+@router.get("/incidents/{incident_id}/evidence")
+def guard_incident_evidence(
+    incident_id: str,
+    user: User = Depends(guard),
     db: Session = Depends(get_db),
 ):
-    incidents = db.scalars(
-        select(Incident)
-        .where(
-            Incident.assigned_supervisor_id == user.id,
-            Incident.status.in_(
-                [
-                    "PENDING",
-                    "FORWARDED",
-                    "INVESTIGATING",
-                    "CLOSED",
-                ]
-            ),
+    incident = db.get(Incident, incident_id)
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found",
         )
-        .order_by(Incident.created_at.desc())
+
+    if incident.reported_by != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="This incident does not belong to you",
+        )
+
+    items = db.scalars(
+        select(IncidentEvidence)
+        .where(IncidentEvidence.incident_id == incident.id)
+        .order_by(IncidentEvidence.uploaded_at.asc())
+    )
+
+    return [evidence_output(item) for item in items]
+
+
+# =========================================================
+# GUARD EVIDENCE REQUESTS
+# =========================================================
+
+
+@router.get("/evidence-requests/mine")
+def my_evidence_requests(
+    user: User = Depends(guard),
+    db: Session = Depends(get_db),
+):
+    requests = db.scalars(
+        select(EvidenceRequest)
+        .where(EvidenceRequest.requested_from == user.id)
+        .order_by(EvidenceRequest.created_at.desc())
         .limit(200)
     )
 
-    return [output(incident) for incident in incidents]
+    results = []
+
+    for item in requests:
+        incident = db.get(Incident, item.incident_id)
+        evidence = db.scalars(
+            select(IncidentEvidence)
+            .where(IncidentEvidence.request_id == item.id)
+            .order_by(IncidentEvidence.uploaded_at.asc())
+        )
+
+        payload = request_output(item)
+        payload["incident_status"] = (
+            incident.status if incident else None
+        )
+        payload["evidence"] = [
+            evidence_output(upload) for upload in evidence
+        ]
+        results.append(payload)
+
+    return results
 
 
-@router.post("/supervisor/incidents/{incident_id}/forward")
-def forward_incident(
+@router.post(
+    "/incidents/{incident_id}/evidence",
+    status_code=201,
+)
+def upload_evidence(
     incident_id: str,
-    data: ForwardInput,
-    user: User = Depends(supervisor),
+    data: EvidenceUploadInput,
+    user: User = Depends(guard),
     db: Session = Depends(get_db),
 ):
-    incident = db.scalar(
-        select(Incident)
-        .where(Incident.id == incident_id)
-        .with_for_update()
-    )
+    incident = db.get(Incident, incident_id)
 
     if incident is None:
         raise HTTPException(
@@ -289,149 +398,101 @@ def forward_incident(
             detail="Incident not found",
         )
 
-    if incident.assigned_supervisor_id != user.id:
+    request = None
+
+    if data.request_id:
+        request = db.get(EvidenceRequest, data.request_id)
+
+        if request is None or request.incident_id != incident.id:
+            raise HTTPException(
+                status_code=404,
+                detail="Evidence request not found for this incident",
+            )
+
+        if request.requested_from != user.id:
+            raise HTTPException(
+                status_code=403,
+                detail="This evidence request is not assigned to you",
+            )
+
+        if request.status == "COMPLETED":
+            raise HTTPException(
+                status_code=409,
+                detail="This evidence request is already completed",
+            )
+    else:
+        request = db.scalar(
+            select(EvidenceRequest)
+            .where(
+                EvidenceRequest.incident_id == incident.id,
+                EvidenceRequest.requested_from == user.id,
+                EvidenceRequest.status == "PENDING",
+            )
+            .order_by(EvidenceRequest.created_at.desc())
+            .limit(1)
+        )
+
+    if request is None and incident.reported_by != user.id:
         raise HTTPException(
             status_code=403,
-            detail="This incident is not assigned to you",
+            detail="You cannot upload evidence for this incident",
         )
 
-    if incident.status != "PENDING":
-        raise HTTPException(
-            status_code=409,
-            detail="Only pending incidents can be forwarded",
-        )
-
-    forensic_user = db.get(User, data.forensic_officer_id)
-
-    if (
-        forensic_user is None
-        or forensic_user.role != "FORENSIC_OFFICER"
-        or not forensic_user.active
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Select an active forensic officer",
-        )
-
-    incident.status = "FORWARDED"
-    incident.assigned_forensic_officer_id = forensic_user.id
-    incident.reviewed_by = user.id
-    incident.reviewed_at = now()
-
-    db.commit()
-
-    return output(incident)
-
-
-@router.get("/forensic/incidents")
-def forensic_incidents(
-    user: User = Depends(forensic_officer),
-    db: Session = Depends(get_db),
-):
-    incidents = db.scalars(
-        select(Incident)
-        .where(
-            Incident.assigned_forensic_officer_id == user.id,
-            Incident.status.in_(
-                [
-                    "FORWARDED",
-                    "INVESTIGATING",
-                    "CLOSED",
-                ]
-            ),
-        )
-        .order_by(Incident.created_at.desc())
-        .limit(200)
+    item = IncidentEvidence(
+        incident_id=incident.id,
+        request_id=request.id if request else None,
+        uploaded_by=user.id,
+        evidence_type=data.evidence_type,
+        file_name=data.file_name.strip(),
+        file_url=data.file_url.strip(),
+        file_hash=data.file_hash,
+        description=data.description,
+        collected_at=data.collected_at,
+        custody_status="SUBMITTED",
     )
 
-    return [output(incident) for incident in incidents]
+    db.add(item)
+    db.flush()
 
+    if request is not None:
+        request.status = "COMPLETED"
+        request.responded_at = now()
 
-@router.post("/forensic/incidents/{incident_id}/classification")
-def classify_incident(
-    incident_id: str,
-    data: ClassificationInput,
-    user: User = Depends(forensic_officer),
-    db: Session = Depends(get_db),
-):
-    incident = db.scalar(
-        select(Incident)
-        .where(Incident.id == incident_id)
-        .with_for_update()
+    if incident.status in {"REPORTED", "EVIDENCE_REQUESTED"}:
+        incident.status = "UNDER_REVIEW"
+
+    custody = EvidenceCustodyLog(
+        evidence_id=item.id,
+        action="SUBMITTED",
+        performed_by=user.id,
+        from_user_id=user.id,
+        to_user_id=None,
+        notes="Evidence uploaded by guard",
     )
 
-    if incident is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Incident not found",
-        )
+    db.add(custody)
 
-    if incident.assigned_forensic_officer_id != user.id:
-        raise HTTPException(
-            status_code=403,
-            detail="This incident is not assigned to you",
-        )
-
-    if incident.status not in {"FORWARDED", "INVESTIGATING"}:
-        raise HTTPException(
-            status_code=409,
-            detail="This incident cannot be classified now",
-        )
-
-    classification = data.classification.strip().upper()
-
-    if classification not in {"CONFIRMED", "DISMISSED"}:
-        raise HTTPException(
-            status_code=422,
-            detail="Classification must be CONFIRMED or DISMISSED",
-        )
-
-    incident.forensic_classification = classification
-    incident.forensic_notes = data.notes.strip()
-    incident.status = "INVESTIGATING"
-
-    db.commit()
-
-    return output(incident)
-
-
-@router.post("/forensic/incidents/{incident_id}/report")
-def generate_report(
-    incident_id: str,
-    data: ReportInput,
-    user: User = Depends(forensic_officer),
-    db: Session = Depends(get_db),
-):
-    incident = db.scalar(
-        select(Incident)
-        .where(Incident.id == incident_id)
-        .with_for_update()
+    add_timeline(
+        db=db,
+        incident=incident,
+        actor=user,
+        title="Evidence uploaded",
+        description=(
+            f"{data.evidence_type}: {data.file_name.strip()}"
+        ),
+        source_type="EVIDENCE",
+        source_reference=item.id,
     )
 
-    if incident is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Incident not found",
-        )
-
-    if incident.assigned_forensic_officer_id != user.id:
-        raise HTTPException(
-            status_code=403,
-            detail="This incident is not assigned to you",
-        )
-
-    if incident.status != "INVESTIGATING":
-        raise HTTPException(
-            status_code=409,
-            detail="Classify the incident before generating a report",
-        )
-
-    incident.forensic_report = data.report.strip()
-    incident.status = "CLOSED"
-
     db.commit()
+    db.refresh(item)
 
-    return output(incident)
+    return evidence_output(item)
+
+
+# =========================================================
+# ADMIN MESSAGES
+# =========================================================
 
 
 @router.post("/admin/messages", status_code=201)
@@ -443,7 +504,10 @@ def send_admin_message(
     if user.role not in {"SUPERVISOR", "FORENSIC_OFFICER"}:
         raise HTTPException(
             status_code=403,
-            detail="Only supervisors and forensic officers can message the admin",
+            detail=(
+                "Only supervisors and forensic officers can "
+                "message the admin"
+            ),
         )
 
     if data.incident_id:
@@ -458,7 +522,10 @@ def send_admin_message(
     message = AdminMessage(
         sender_id=user.id,
         incident_id=data.incident_id,
-        message=data.message.strip(),
+        message=(
+            f"Subject: {data.subject.strip()}\n\n"
+            f"{data.message.strip()}"
+        ),
     )
 
     db.add(message)
@@ -479,6 +546,11 @@ def list_admin_messages(
     )
 
     return [message_output(message) for message in messages]
+
+
+# =========================================================
+# ADMIN INCIDENTS
+# =========================================================
 
 
 @router.get("/admin/incidents")
@@ -514,7 +586,7 @@ def decide(
             detail="Incident not found",
         )
 
-    if incident.status != "PENDING":
+    if incident.status not in {"PENDING", "REPORTED"}:
         raise HTTPException(
             status_code=409,
             detail="Incident already reviewed",
@@ -527,6 +599,11 @@ def decide(
     db.commit()
 
     return output(incident)
+
+
+# =========================================================
+# RECOVERY REQUESTS
+# =========================================================
 
 
 @router.post(
@@ -550,7 +627,9 @@ def request_recovery(
     if incident.status != "APPROVED":
         raise HTTPException(
             status_code=409,
-            detail="Only approved incidents can be selected for recovery",
+            detail=(
+                "Only approved incidents can be selected for recovery"
+            ),
         )
 
     if not incident.conversation_id:
@@ -594,6 +673,11 @@ def list_recovery_requests(
     )
 
     return [recovery_output(request) for request in requests]
+
+
+# =========================================================
+# ADMIN GUARDS
+# =========================================================
 
 
 @router.get("/admin/guards")

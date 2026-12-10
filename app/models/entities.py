@@ -281,10 +281,10 @@ class Incident(Base):
 
 
     status: Mapped[str] = mapped_column(
-        String(20),
-        default="PENDING",
+        String(40),
+        default="REPORTED",
         nullable=False,
-        server_default=text("'PENDING'"),
+        server_default=text("'REPORTED'"),
     )
 
 
@@ -312,8 +312,14 @@ class Incident(Base):
     )
 
 
+    forensic_officer_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+
     forensic_classification: Mapped[str | None] = mapped_column(
-        String(20),
+        String(100),
         nullable=True,
     )
 
@@ -325,6 +331,512 @@ class Incident(Base):
 
 
     forensic_report: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    forwarded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    supervisor_decision: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+
+
+    supervisor_comment: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    supervisor_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+# =========================================================
+# EVIDENCE REQUESTS
+# =========================================================
+
+
+class EvidenceRequest(Base):
+    __tablename__ = "evidence_requests"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    incident_id: Mapped[str] = mapped_column(
+        ForeignKey("incidents.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    requested_by: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    requested_from: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    request_message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="PENDING",
+        nullable=False,
+        server_default=text("'PENDING'"),
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+# =========================================================
+# INCIDENT EVIDENCE
+# =========================================================
+
+
+class IncidentEvidence(Base):
+    __tablename__ = "incident_evidence"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    incident_id: Mapped[str] = mapped_column(
+        ForeignKey("incidents.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    request_id: Mapped[str | None] = mapped_column(
+        ForeignKey("evidence_requests.id"),
+        index=True,
+        nullable=True,
+    )
+
+
+    uploaded_by: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    evidence_type: Mapped[str] = mapped_column(
+        String(30),
+        default="OTHER",
+        nullable=False,
+        server_default=text("'OTHER'"),
+    )
+
+
+    file_name: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+    file_url: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+    file_hash: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    collected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+    custody_status: Mapped[str] = mapped_column(
+        String(20),
+        default="SUBMITTED",
+        nullable=False,
+        server_default=text("'SUBMITTED'"),
+    )
+
+
+# =========================================================
+# EVIDENCE EXAMINATIONS
+# =========================================================
+
+
+class EvidenceExamination(Base):
+    __tablename__ = "evidence_examinations"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    evidence_id: Mapped[str] = mapped_column(
+        ForeignKey("incident_evidence.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    incident_id: Mapped[str] = mapped_column(
+        ForeignKey("incidents.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    examiner_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    examination_type: Mapped[str] = mapped_column(
+        String(40),
+        default="OTHER",
+        nullable=False,
+        server_default=text("'OTHER'"),
+    )
+
+
+    tool_used: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    findings: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+
+    result_hash: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+# =========================================================
+# INCIDENT TIMELINE
+# =========================================================
+
+
+class IncidentTimeline(Base):
+    __tablename__ = "incident_timeline"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    incident_id: Mapped[str] = mapped_column(
+        ForeignKey("incidents.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    event_time: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    source_type: Mapped[str] = mapped_column(
+        String(30),
+        default="OTHER",
+        nullable=False,
+        server_default=text("'OTHER'"),
+    )
+
+
+    source_reference: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+
+    created_by: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+# =========================================================
+# FORENSIC INVESTIGATIONS
+# =========================================================
+
+
+class ForensicInvestigation(Base):
+    __tablename__ = "forensic_investigations"
+
+
+    __table_args__ = (
+        UniqueConstraint(
+            "incident_id",
+            name="uq_forensic_investigations_incident",
+        ),
+    )
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    incident_id: Mapped[str] = mapped_column(
+        ForeignKey("incidents.id"),
+        unique=True,
+        nullable=False,
+    )
+
+
+    officer_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        default="ASSIGNED",
+        nullable=False,
+        server_default=text("'ASSIGNED'"),
+    )
+
+
+    classification: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+
+    summary: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    conclusion: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    recommendations: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    report_text: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    draft_saved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    supervisor_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        nullable=False,
+    )
+
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=now,
+        onupdate=now,
+        nullable=False,
+    )
+
+
+# =========================================================
+# EVIDENCE CUSTODY LOG
+# =========================================================
+
+
+class EvidenceCustodyLog(Base):
+    __tablename__ = "evidence_custody_log"
+
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=uid,
+    )
+
+
+    evidence_id: Mapped[str] = mapped_column(
+        ForeignKey("incident_evidence.id"),
+        index=True,
+        nullable=False,
+    )
+
+
+    action: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+    )
+
+
+    performed_by: Mapped[str] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+
+    from_user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+
+    to_user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+
+    notes: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
     )

@@ -17,6 +17,7 @@ from app.routes import (
     realtime,
     health,
     supervisor,
+    forensic,
 )
 
 import os
@@ -103,6 +104,7 @@ for module in (
     realtime,
     health,
     supervisor,
+    forensic,
 ):
     app.include_router(
         module.router,
