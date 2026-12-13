@@ -9,7 +9,7 @@ from app.guards.auth import (
     admin,
     supervisor,
     passwords,
-    get_current_user,
+    current,
 )
 from app.models.entities import User
 
@@ -59,7 +59,7 @@ class StaffAccountInput(BaseModel):
 
 
 def admin_or_supervisor(
-    user: User = Depends(get_current_user),
+    user: User = Depends(current),
 ) -> User:
     if user.role not in {"ADMIN", "SUPERVISOR"}:
         raise HTTPException(
