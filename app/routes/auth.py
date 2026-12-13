@@ -19,7 +19,12 @@ from app.guards.auth import (
     token,
 )
 from app.models.entities import PasswordResetCode, User
-from app.schemas.auth import Login, Registration
+from app.schemas.auth import (
+    GuardRejectionInput,
+    Login,
+    Registration,
+    RegistrationStatusInput,
+)
 
 
 router = APIRouter(
@@ -41,6 +46,7 @@ def public_user(user):
         "role": user.role,
         "status": user.status,
         "active": user.active,
+        "rejection_reason": user.rejection_reason,
     }
 
 
@@ -273,6 +279,36 @@ def me(
     return public_user(user)
 
 
+@router.post("/registration-status")
+def registration_status(
+    data: RegistrationStatusInput,
+    db: Session = Depends(get_db),
+):
+    email = str(data.email).strip().lower()
+
+    user = db.scalar(
+        select(User).where(
+            User.email == email,
+            User.phone == data.phone,
+        )
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No registration found for these details",
+        )
+
+    return {
+        "status": user.status,
+        "active": user.active,
+        "full_name": user.full_name,
+        "email": user.email,
+        "phone": user.phone,
+        "rejection_reason": user.rejection_reason,
+    }
+
+
 @router.get("/supervisor/pending-registrations")
 def pending_registrations(
     supervisor: User = Depends(current),
@@ -285,6 +321,28 @@ def pending_registrations(
         .where(
             User.role == "GUARD",
             User.status == "PENDING_APPROVAL",
+        )
+        .order_by(User.email.asc())
+    ).all()
+
+    return [
+        public_user(user)
+        for user in users
+    ]
+
+
+@router.get("/supervisor/rejected-registrations")
+def rejected_registrations(
+    supervisor: User = Depends(current),
+    db: Session = Depends(get_db),
+):
+    require_supervisor(supervisor)
+
+    users = db.scalars(
+        select(User)
+        .where(
+            User.role == "GUARD",
+            User.status == "REJECTED",
         )
         .order_by(User.email.asc())
     ).all()
@@ -334,6 +392,7 @@ def approve_registration(
 @router.post("/supervisor/registrations/{user_id}/reject")
 def reject_registration(
     user_id: str,
+    data: GuardRejectionInput,
     supervisor: User = Depends(current),
     db: Session = Depends(get_db),
 ):
@@ -361,6 +420,7 @@ def reject_registration(
 
     user.status = "REJECTED"
     user.active = False
+    user.rejection_reason = data.rejection_reason.strip()
 
     db.commit()
 

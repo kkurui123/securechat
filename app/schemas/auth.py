@@ -74,8 +74,6 @@ class Registration(BaseModel):
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Guard: email or phone.
-    # Admin: email.
     identifier: str = Field(
         min_length=1,
         max_length=320,
@@ -84,6 +82,21 @@ class Login(BaseModel):
     password: str = Field(
         min_length=1,
         max_length=128,
+    )
+
+
+# =========================================================
+# REGISTRATION STATUS CHECK
+# =========================================================
+
+
+class RegistrationStatusInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+    phone: str = Field(
+        pattern=r"^[0-9]{10}$",
     )
 
 
@@ -119,17 +132,11 @@ class MessageInput(BaseModel):
         ),
     )
 
-    # Current Flutter code uses TEXT for all encrypted payloads.
-    # The actual type—text, photo, or file—is inside the
-    # encrypted JSON content.
-    # PHOTO remains accepted for compatibility.
     kind: Literal[
         "TEXT",
         "PHOTO",
     ]
 
-    # Base64-encoded encrypted envelope.
-    # The service also checks its decoded size.
     ciphertext: str = Field(
         min_length=1,
         max_length=2800000,
@@ -376,6 +383,20 @@ class GuardApprovalInput(BaseModel):
             )
 
         return self
+
+
+# =========================================================
+# SUPERVISOR GUARD REJECTION
+# =========================================================
+
+
+class GuardRejectionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rejection_reason: str = Field(
+        min_length=3,
+        max_length=1000,
+    )
 
 
 # =========================================================

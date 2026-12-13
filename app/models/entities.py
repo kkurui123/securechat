@@ -91,6 +91,11 @@ class User(Base):
         server_default=text("false"),
     )
 
+    rejection_reason: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     encryption_public_key: Mapped[str | None] = mapped_column(
         String(44),
         nullable=True,
