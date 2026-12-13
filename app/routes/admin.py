@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.audit import record_audit
 from app.core.database import get_db
 from app.guards.auth import (
     admin,
@@ -11,7 +14,7 @@ from app.guards.auth import (
     passwords,
     current,
 )
-from app.models.entities import User
+from app.models.entities import AuditLog, User
 
 
 router = APIRouter(
@@ -209,6 +212,88 @@ def list_users(
     return [user_dict(item) for item in users]
 
 
+@router.get("/audit-logs")
+def list_audit_logs(
+    action: str | None = Query(default=None),
+    actor_id: str | None = Query(default=None),
+    entity_type: str | None = Query(default=None),
+    entity_id: str | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    user: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    filters = []
+
+    if action:
+        filters.append(
+            AuditLog.action == action.strip().upper()
+        )
+
+    if actor_id:
+        filters.append(
+            AuditLog.actor_id == actor_id
+        )
+
+    if entity_type:
+        filters.append(
+            AuditLog.entity_type == entity_type.strip().upper()
+        )
+
+    if entity_id:
+        filters.append(
+            AuditLog.entity_id == entity_id
+        )
+
+    if date_from:
+        filters.append(
+            AuditLog.created_at >= date_from
+        )
+
+    if date_to:
+        filters.append(
+            AuditLog.created_at <= date_to
+        )
+
+    total = db.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(*filters)
+    ) or 0
+
+    rows = db.scalars(
+        select(AuditLog)
+        .where(*filters)
+        .order_by(AuditLog.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "actor_id": row.actor_id,
+                "actor_name": row.actor_name,
+                "actor_role": row.actor_role,
+                "action": row.action,
+                "entity_type": row.entity_type,
+                "entity_id": row.entity_id,
+                "description": row.description,
+                "metadata": row.metadata_json,
+                "ip_address": row.ip_address,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
 @router.post("/supervisors", status_code=201)
 def create_supervisor(
     data: StaffAccountInput,
@@ -220,6 +305,20 @@ def create_supervisor(
         "SUPERVISOR",
         db,
     )
+
+    record_audit(
+        db,
+        user,
+        "SUPERVISOR_CREATED",
+        entity_type="USER",
+        entity_id=created_user.id,
+        description=f"Created supervisor {created_user.email}",
+        metadata={
+            "email": created_user.email,
+            "zone": created_user.zone,
+        },
+    )
+    db.commit()
 
     return user_dict(created_user)
 
@@ -235,6 +334,20 @@ def create_forensic_officer(
         "FORENSIC_OFFICER",
         db,
     )
+
+    record_audit(
+        db,
+        user,
+        "FORENSIC_OFFICER_CREATED",
+        entity_type="USER",
+        entity_id=created_user.id,
+        description=f"Created forensic officer {created_user.email}",
+        metadata={
+            "email": created_user.email,
+            "zone": created_user.zone,
+        },
+    )
+    db.commit()
 
     return user_dict(created_user)
 
@@ -286,6 +399,20 @@ def suspend_user(
 
     target.is_suspended = True
     target.status = "SUSPENDED"
+
+    record_audit(
+        db,
+        user,
+        "USER_SUSPENDED",
+        entity_type="USER",
+        entity_id=target.id,
+        description=f"Suspended {target.email}",
+        metadata={
+            "email": target.email,
+            "role": target.role,
+        },
+    )
+
     db.commit()
     db.refresh(target)
 
@@ -310,6 +437,20 @@ def activate_user(
 
     target.is_suspended = False
     target.status = "ACTIVE"
+
+    record_audit(
+        db,
+        user,
+        "USER_ACTIVATED",
+        entity_type="USER",
+        entity_id=target.id,
+        description=f"Activated {target.email}",
+        metadata={
+            "email": target.email,
+            "role": target.role,
+        },
+    )
+
     db.commit()
     db.refresh(target)
 
@@ -350,7 +491,26 @@ def change_user_role(
             detail="You cannot remove your own administrator access",
         )
 
+    previous_role = target.role
     target.role = role
+
+    record_audit(
+        db,
+        user,
+        "USER_ROLE_CHANGED",
+        entity_type="USER",
+        entity_id=target.id,
+        description=(
+            f"Changed {target.email} from "
+            f"{previous_role} to {role}"
+        ),
+        metadata={
+            "email": target.email,
+            "previous_role": previous_role,
+            "new_role": role,
+        },
+    )
+
     db.commit()
     db.refresh(target)
 
@@ -376,6 +536,19 @@ def delete_user(
     target.active = False
     target.is_suspended = True
     target.status = "DELETED"
+
+    record_audit(
+        db,
+        user,
+        "USER_DELETED",
+        entity_type="USER",
+        entity_id=target.id,
+        description=f"Soft-deleted {target.email}",
+        metadata={
+            "email": target.email,
+            "role": target.role,
+        },
+    )
 
     db.commit()
     db.refresh(target)
