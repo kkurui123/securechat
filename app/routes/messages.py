@@ -34,17 +34,25 @@ class DirectMessageInput(BaseModel):
 
 ALLOWED_RECIPIENTS = {
     "GUARD": {"SUPERVISOR"},
-    "SUPERVISOR": {"FORENSIC_OFFICER", "ADMIN"},
+    "SUPERVISOR": {"GUARD", "FORENSIC_OFFICER", "ADMIN"},
     "FORENSIC_OFFICER": {"SUPERVISOR", "ADMIN"},
-    "ADMIN": {"SUPERVISOR", "FORENSIC_OFFICER"},
+    "ADMIN": {"SUPERVISOR", "FORENSIC_OFFICER", "GUARD"},
 }
 
 
-def message_output(message: DirectMessage) -> dict:
+def message_output(
+    message: DirectMessage,
+    sender: User | None = None,
+    recipient: User | None = None,
+) -> dict:
     return {
         "id": message.id,
         "sender_id": message.sender_id,
+        "sender_name": sender.full_name if sender else None,
+        "sender_role": sender.role if sender else None,
         "recipient_id": message.recipient_id,
+        "recipient_name": recipient.full_name if recipient else None,
+        "recipient_role": recipient.role if recipient else None,
         "incident_id": message.incident_id,
         "message": message.message,
         "created_at": message.created_at,
@@ -100,8 +108,43 @@ def send_message(
 
     db.add(message)
     db.commit()
+    db.refresh(message)
 
-    return message_output(message)
+    return message_output(message, user, recipient)
+
+
+@router.get("/contacts")
+def contacts(
+    user: User = Depends(current),
+    db: Session = Depends(get_db),
+):
+    roles = ALLOWED_RECIPIENTS.get(user.role, set())
+
+    if not roles:
+        return []
+
+    users = db.scalars(
+        select(User)
+        .where(
+            User.id != user.id,
+            User.role.in_(roles),
+            User.active.is_(True),
+            User.is_suspended.is_(False),
+        )
+        .order_by(User.full_name.asc().nulls_last())
+        .limit(200)
+    )
+
+    return [
+        {
+            "id": item.id,
+            "full_name": item.full_name,
+            "role": item.role,
+            "zone": item.zone,
+            "profile_photo_url": item.profile_photo_url,
+        }
+        for item in users
+    ]
 
 
 @router.get("/inbox")
@@ -109,14 +152,18 @@ def inbox(
     user: User = Depends(current),
     db: Session = Depends(get_db),
 ):
-    messages = db.scalars(
-        select(DirectMessage)
+    rows = db.execute(
+        select(DirectMessage, User)
+        .join(User, User.id == DirectMessage.sender_id)
         .where(DirectMessage.recipient_id == user.id)
         .order_by(DirectMessage.created_at.desc())
         .limit(200)
-    )
+    ).all()
 
-    return [message_output(message) for message in messages]
+    return [
+        message_output(message, sender, user)
+        for message, sender in rows
+    ]
 
 
 @router.get("/sent")
@@ -124,14 +171,18 @@ def sent(
     user: User = Depends(current),
     db: Session = Depends(get_db),
 ):
-    messages = db.scalars(
-        select(DirectMessage)
+    rows = db.execute(
+        select(DirectMessage, User)
+        .join(User, User.id == DirectMessage.recipient_id)
         .where(DirectMessage.sender_id == user.id)
         .order_by(DirectMessage.created_at.desc())
         .limit(200)
-    )
+    ).all()
 
-    return [message_output(message) for message in messages]
+    return [
+        message_output(message, user, recipient)
+        for message, recipient in rows
+    ]
 
 
 @router.get("/conversation/{other_user_id}")
@@ -162,7 +213,15 @@ def conversation(
         .limit(200)
     )
 
-    return [message_output(message) for message in messages]
+    result = []
+
+    for message in messages:
+        if message.sender_id == user.id:
+            result.append(message_output(message, user, other_user))
+        else:
+            result.append(message_output(message, other_user, user))
+
+    return result
 
 
 @router.post("/inbox/read")
