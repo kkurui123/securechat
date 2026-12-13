@@ -246,7 +246,7 @@ def login(
         user.password_hash if user else dummy_hash,
     )
 
-    if not user or not valid or not user.active:
+    if not user or not valid:
         raise HTTPException(
             status_code=401,
             detail="Invalid email/phone or password",
@@ -262,6 +262,15 @@ def login(
         raise HTTPException(
             status_code=403,
             detail="Your registration request was rejected",
+        )
+
+    if not user.active:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Your account is not active. "
+                "Contact an administrator."
+            ),
         )
 
     return {
