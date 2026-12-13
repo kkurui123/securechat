@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-
 
 from app.core.database import get_db
 from app.guards.auth import forensic_officer
@@ -24,17 +23,21 @@ from app.schemas.auth import (
     TimelineEventInput,
 )
 
-
 router = APIRouter(
     prefix="/forensic",
     tags=["Forensic"],
 )
 
-
 CLOSED_STATUSES = {
     "CLOSED",
     "ESCALATED",
     "REJECTED",
+}
+
+ACTIVE_FORENSIC_STATUSES = {
+    "FORWARDED",
+    "UNDER_INVESTIGATION",
+    "FURTHER_INVESTIGATION",
 }
 
 
@@ -154,6 +157,15 @@ def ensure_open(incident: Incident) -> None:
         raise HTTPException(
             status_code=409,
             detail="This incident is closed",
+        )
+
+    if incident.status not in ACTIVE_FORENSIC_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The forensic report has already been submitted. "
+                "Wait for the Supervisor to request further work."
+            ),
         )
 
 
@@ -338,9 +350,7 @@ def examine_evidence(
 
     evidence.custody_status = "UNDER_EXAMINATION"
     investigation.status = "IN_PROGRESS"
-
-    if incident.status in {"FORWARDED", "UNDER_REVIEW"}:
-        incident.status = "UNDER_INVESTIGATION"
+    incident.status = "UNDER_INVESTIGATION"
 
     db.add(
         EvidenceCustodyLog(
@@ -548,8 +558,7 @@ def save_draft(
     investigation.status = "DRAFT"
     investigation.draft_saved_at = now()
 
-    if incident.status == "FORWARDED":
-        incident.status = "UNDER_INVESTIGATION"
+    incident.status = "UNDER_INVESTIGATION"
 
     db.commit()
     db.refresh(investigation)
@@ -591,6 +600,21 @@ def submit_report(
     incident = get_assigned_incident(db, incident_id, user)
     ensure_open(incident)
 
+    examination_count = db.scalar(
+        select(func.count())
+        .select_from(EvidenceExamination)
+        .where(EvidenceExamination.incident_id == incident.id)
+    )
+
+    if not examination_count:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Examine at least one piece of evidence "
+                "before submitting the report"
+            ),
+        )
+
     investigation = get_or_create_investigation(
         db,
         incident,
@@ -605,6 +629,7 @@ def submit_report(
     investigation.report_text = data.report_text.strip()
     investigation.status = "SUBMITTED"
     investigation.submitted_at = now()
+    investigation.supervisor_reviewed_at = None
 
     combined_report = "\n\n".join(
         part
@@ -631,6 +656,9 @@ def submit_report(
     incident.forensic_notes = data.notes
     incident.forensic_report = combined_report
     incident.status = "REPORT_SUBMITTED"
+    incident.supervisor_decision = None
+    incident.supervisor_comment = None
+    incident.supervisor_reviewed_at = None
 
     add_timeline(
         db=db,

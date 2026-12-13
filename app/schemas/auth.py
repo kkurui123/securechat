@@ -1,7 +1,6 @@
 from datetime import datetime
 from typing import Literal
 
-
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -12,7 +11,6 @@ from pydantic import (
 )
 
 
-
 # =========================================================
 # GUARD REGISTRATION
 # =========================================================
@@ -21,20 +19,16 @@ from pydantic import (
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     full_name: str = Field(
         min_length=2,
         max_length=120,
     )
 
-
     email: EmailStr
-
 
     phone: str = Field(
         pattern=r"^[0-9]{10}$",
     )
-
 
     zone: Literal[
         "Gate A",
@@ -44,18 +38,15 @@ class Registration(BaseModel):
         "Gate E",
     ]
 
-
     password: str = Field(
         min_length=12,
         max_length=128,
     )
 
-
     confirm_password: str = Field(
         min_length=12,
         max_length=128,
     )
-
 
     @field_validator("full_name", mode="before")
     @classmethod
@@ -63,9 +54,7 @@ class Registration(BaseModel):
         if isinstance(value, str):
             return " ".join(value.split())
 
-
         return value
-
 
     @model_validator(mode="after")
     def passwords_match(self):
@@ -74,9 +63,7 @@ class Registration(BaseModel):
                 "Passwords do not match"
             )
 
-
         return self
-
 
 
 # =========================================================
@@ -87,7 +74,6 @@ class Registration(BaseModel):
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     # Guard: email or phone.
     # Admin: email.
     identifier: str = Field(
@@ -95,12 +81,10 @@ class Login(BaseModel):
         max_length=320,
     )
 
-
     password: str = Field(
         min_length=1,
         max_length=128,
     )
-
 
 
 # =========================================================
@@ -111,12 +95,10 @@ class Login(BaseModel):
 class ConversationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     guard_id: str = Field(
         min_length=36,
         max_length=36,
     )
-
 
 
 # =========================================================
@@ -126,7 +108,6 @@ class ConversationInput(BaseModel):
 
 class MessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     client_message_id: str = Field(
         pattern=(
@@ -138,7 +119,6 @@ class MessageInput(BaseModel):
         ),
     )
 
-
     # Current Flutter code uses TEXT for all encrypted payloads.
     # The actual type—text, photo, or file—is inside the
     # encrypted JSON content.
@@ -148,14 +128,12 @@ class MessageInput(BaseModel):
         "PHOTO",
     ]
 
-
     # Base64-encoded encrypted envelope.
     # The service also checks its decoded size.
     ciphertext: str = Field(
         min_length=1,
         max_length=2800000,
     )
-
 
 
 # =========================================================
@@ -166,7 +144,6 @@ class MessageInput(BaseModel):
 class IncidentInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     report_type: Literal[
         "CONVERSATION",
         "GUARD",
@@ -175,18 +152,15 @@ class IncidentInput(BaseModel):
         "OTHER",
     ]
 
-
     title: str = Field(
         min_length=3,
         max_length=160,
     )
 
-
     description: str = Field(
         min_length=5,
         max_length=4000,
     )
-
 
     location: str | None = Field(
         default=None,
@@ -194,9 +168,7 @@ class IncidentInput(BaseModel):
         max_length=160,
     )
 
-
     incident_time: datetime | None = None
-
 
     priority: Literal[
         "LOW",
@@ -205,20 +177,17 @@ class IncidentInput(BaseModel):
         "CRITICAL",
     ] = "MEDIUM"
 
-
     conversation_id: str | None = Field(
         default=None,
         min_length=36,
         max_length=36,
     )
 
-
     reported_guard_id: str | None = Field(
         default=None,
         min_length=36,
         max_length=36,
     )
-
 
 
 # =========================================================
@@ -229,13 +198,11 @@ class IncidentInput(BaseModel):
 class SupervisorReviewInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     decision: Literal[
         "APPROVE",
         "REJECT",
         "CLOSE",
     ]
-
 
     notes: str | None = Field(
         default=None,
@@ -243,13 +210,21 @@ class SupervisorReviewInput(BaseModel):
         max_length=4000,
     )
 
-
     rejection_reason: str | None = Field(
         default=None,
         min_length=3,
         max_length=1000,
     )
 
+    @model_validator(mode="after")
+    def validate_rejection(self):
+        if self.decision == "REJECT" and not self.rejection_reason:
+            raise ValueError(
+                "A rejection reason is required when rejecting "
+                "an incident"
+            )
+
+        return self
 
 
 # =========================================================
@@ -260,19 +235,16 @@ class SupervisorReviewInput(BaseModel):
 class ForwardToForensicsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     forensic_officer_id: str = Field(
         min_length=36,
         max_length=36,
     )
-
 
     notes: str | None = Field(
         default=None,
         min_length=1,
         max_length=4000,
     )
-
 
 
 # =========================================================
@@ -282,7 +254,6 @@ class ForwardToForensicsInput(BaseModel):
 
 class ForensicClassificationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     classification: Literal[
         "EXAM_SECURITY_BREACH",
@@ -294,13 +265,11 @@ class ForensicClassificationInput(BaseModel):
         "OTHER",
     ]
 
-
     notes: str | None = Field(
         default=None,
         min_length=1,
         max_length=4000,
     )
-
 
 
 # =========================================================
@@ -311,12 +280,10 @@ class ForensicClassificationInput(BaseModel):
 class ForensicReportInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     summary: str = Field(
         min_length=5,
         max_length=8000,
     )
-
 
     findings: str | None = Field(
         default=None,
@@ -324,13 +291,11 @@ class ForensicReportInput(BaseModel):
         max_length=8000,
     )
 
-
     recommendations: str | None = Field(
         default=None,
         min_length=1,
         max_length=8000,
     )
-
 
 
 # =========================================================
@@ -341,25 +306,21 @@ class ForensicReportInput(BaseModel):
 class SupervisorAdminMessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     incident_id: str | None = Field(
         default=None,
         min_length=36,
         max_length=36,
     )
 
-
     subject: str = Field(
         min_length=3,
         max_length=160,
     )
 
-
     message: str = Field(
         min_length=5,
         max_length=4000,
     )
-
 
 
 # =========================================================
@@ -370,12 +331,10 @@ class SupervisorAdminMessageInput(BaseModel):
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     decision: Literal[
         "APPROVED",
         "REJECTED",
     ]
-
 
 
 # =========================================================
@@ -386,9 +345,7 @@ class Decision(BaseModel):
 class StatusInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     active: bool
-
 
 
 # =========================================================
@@ -399,12 +356,10 @@ class StatusInput(BaseModel):
 class GuardApprovalInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     decision: Literal[
         "APPROVE",
         "REJECT",
     ]
-
 
     rejection_reason: str | None = Field(
         default=None,
@@ -412,6 +367,15 @@ class GuardApprovalInput(BaseModel):
         max_length=1000,
     )
 
+    @model_validator(mode="after")
+    def validate_rejection(self):
+        if self.decision == "REJECT" and not self.rejection_reason:
+            raise ValueError(
+                "A rejection reason is required when rejecting "
+                "a guard registration"
+            )
+
+        return self
 
 
 # =========================================================
@@ -422,19 +386,16 @@ class GuardApprovalInput(BaseModel):
 class EvidenceRequestInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     request_message: str = Field(
         min_length=5,
         max_length=2000,
     )
-
 
     requested_from: str | None = Field(
         default=None,
         min_length=36,
         max_length=36,
     )
-
 
 
 # =========================================================
@@ -445,13 +406,11 @@ class EvidenceRequestInput(BaseModel):
 class EvidenceUploadInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     request_id: str | None = Field(
         default=None,
         min_length=36,
         max_length=36,
     )
-
 
     evidence_type: Literal[
         "PHOTO",
@@ -463,18 +422,15 @@ class EvidenceUploadInput(BaseModel):
         "OTHER",
     ] = "OTHER"
 
-
     file_name: str = Field(
         min_length=1,
         max_length=255,
     )
 
-
     file_url: str = Field(
         min_length=1,
         max_length=2000,
     )
-
 
     file_hash: str | None = Field(
         default=None,
@@ -482,16 +438,13 @@ class EvidenceUploadInput(BaseModel):
         max_length=256,
     )
 
-
     description: str | None = Field(
         default=None,
         min_length=1,
         max_length=2000,
     )
 
-
     collected_at: datetime | None = None
-
 
 
 # =========================================================
@@ -501,7 +454,6 @@ class EvidenceUploadInput(BaseModel):
 
 class EvidenceExaminationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     examination_type: Literal[
         "FILE_ANALYSIS",
@@ -514,19 +466,16 @@ class EvidenceExaminationInput(BaseModel):
         "OTHER",
     ] = "OTHER"
 
-
     tool_used: str | None = Field(
         default=None,
         min_length=1,
         max_length=255,
     )
 
-
     findings: str = Field(
         min_length=5,
         max_length=8000,
     )
-
 
     result_hash: str | None = Field(
         default=None,
@@ -534,12 +483,23 @@ class EvidenceExaminationInput(BaseModel):
         max_length=256,
     )
 
-
     started_at: datetime | None = None
-
 
     completed_at: datetime | None = None
 
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if (
+            self.started_at
+            and self.completed_at
+            and self.completed_at < self.started_at
+        ):
+            raise ValueError(
+                "Examination completion time cannot be before "
+                "the start time"
+            )
+
+        return self
 
 
 # =========================================================
@@ -550,22 +510,18 @@ class EvidenceExaminationInput(BaseModel):
 class TimelineEventInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     event_time: datetime
-
 
     title: str = Field(
         min_length=2,
         max_length=200,
     )
 
-
     description: str | None = Field(
         default=None,
         min_length=1,
         max_length=4000,
     )
-
 
     source_type: Literal[
         "EVIDENCE",
@@ -577,13 +533,11 @@ class TimelineEventInput(BaseModel):
         "OTHER",
     ] = "OTHER"
 
-
     source_reference: str | None = Field(
         default=None,
         min_length=1,
         max_length=500,
     )
-
 
 
 # =========================================================
@@ -593,7 +547,6 @@ class TimelineEventInput(BaseModel):
 
 class ForensicDraftInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     classification: Literal[
         "EXAM_SECURITY_BREACH",
@@ -605,13 +558,11 @@ class ForensicDraftInput(BaseModel):
         "OTHER",
     ] | None = None
 
-
     summary: str | None = Field(
         default=None,
         min_length=1,
         max_length=8000,
     )
-
 
     notes: str | None = Field(
         default=None,
@@ -619,13 +570,11 @@ class ForensicDraftInput(BaseModel):
         max_length=8000,
     )
 
-
     conclusion: str | None = Field(
         default=None,
         min_length=1,
         max_length=8000,
     )
-
 
     recommendations: str | None = Field(
         default=None,
@@ -633,13 +582,11 @@ class ForensicDraftInput(BaseModel):
         max_length=8000,
     )
 
-
     report_text: str | None = Field(
         default=None,
         min_length=1,
         max_length=12000,
     )
-
 
 
 # =========================================================
@@ -649,7 +596,6 @@ class ForensicDraftInput(BaseModel):
 
 class ForensicSubmitInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     classification: Literal[
         "EXAM_SECURITY_BREACH",
@@ -661,12 +607,10 @@ class ForensicSubmitInput(BaseModel):
         "OTHER",
     ]
 
-
     summary: str = Field(
         min_length=10,
         max_length=8000,
     )
-
 
     notes: str | None = Field(
         default=None,
@@ -674,12 +618,10 @@ class ForensicSubmitInput(BaseModel):
         max_length=8000,
     )
 
-
     conclusion: str = Field(
         min_length=10,
         max_length=8000,
     )
-
 
     recommendations: str | None = Field(
         default=None,
@@ -687,12 +629,10 @@ class ForensicSubmitInput(BaseModel):
         max_length=8000,
     )
 
-
     report_text: str = Field(
         min_length=20,
         max_length=12000,
     )
-
 
 
 # =========================================================
@@ -703,16 +643,30 @@ class ForensicSubmitInput(BaseModel):
 class SupervisorFinalDecisionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     decision: Literal[
         "CLOSE",
         "REQUEST_FURTHER_INVESTIGATION",
         "ESCALATE",
     ]
 
-
     comment: str | None = Field(
         default=None,
         min_length=3,
         max_length=4000,
     )
+
+    @model_validator(mode="after")
+    def validate_comment(self):
+        if (
+            self.decision in {
+                "REQUEST_FURTHER_INVESTIGATION",
+                "ESCALATE",
+            }
+            and not self.comment
+        ):
+            raise ValueError(
+                "A comment is required when requesting further "
+                "investigation or escalating"
+            )
+
+        return self

@@ -3,7 +3,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-
 from app.core.database import get_db
 from app.models.entities import (
     AdminMessage,
@@ -26,13 +25,11 @@ from app.guards.auth import guard, admin, current
 from app.services.chat import member
 from app.routes.auth import public_user
 
-
 router = APIRouter(tags=["Incidents and Admin"])
 
 
 class RecoveryRequestInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     reason: str = Field(
         min_length=10,
@@ -42,7 +39,6 @@ class RecoveryRequestInput(BaseModel):
 
 class AdminMessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     incident_id: str | None = None
 
@@ -438,6 +434,26 @@ def upload_evidence(
             detail="You cannot upload evidence for this incident",
         )
 
+    if incident.status in {"CLOSED", "ESCALATED", "REJECTED"}:
+        raise HTTPException(
+            status_code=409,
+            detail="This incident is already closed",
+        )
+
+    if incident.status not in {
+        "REPORTED",
+        "UNDER_REVIEW",
+        "EVIDENCE_REQUESTED",
+        "EVIDENCE_RECEIVED",
+    }:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Evidence can no longer be added because the "
+                "incident has been forwarded"
+            ),
+        )
+
     item = IncidentEvidence(
         incident_id=incident.id,
         request_id=request.id if request else None,
@@ -458,12 +474,15 @@ def upload_evidence(
         request.status = "COMPLETED"
         request.responded_at = now()
 
-    if incident.status in {"REPORTED", "EVIDENCE_REQUESTED"}:
+    if incident.status == "REPORTED":
         incident.status = "UNDER_REVIEW"
+
+    elif incident.status == "EVIDENCE_REQUESTED":
+        incident.status = "EVIDENCE_RECEIVED"
 
     custody = EvidenceCustodyLog(
         evidence_id=item.id,
-        action="SUBMITTED",
+        action="UPLOADED",
         performed_by=user.id,
         from_user_id=user.id,
         to_user_id=None,

@@ -3,7 +3,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-
 from app.core.database import get_db
 from app.guards.auth import supervisor
 from app.models.entities import (
@@ -24,7 +23,6 @@ from app.schemas.auth import (
     SupervisorReviewInput,
 )
 
-
 router = APIRouter(
     prefix="/supervisor",
     tags=["Supervisor"],
@@ -33,7 +31,6 @@ router = APIRouter(
 
 class GuardZoneInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     zone: str = Field(
         min_length=1,
@@ -49,13 +46,11 @@ ALLOWED_ZONES = {
     "Gate E",
 }
 
-
 CLOSED_STATUSES = {
     "CLOSED",
     "REJECTED",
     "ESCALATED",
 }
-
 
 FORENSIC_ROLES = {
     "FORENSIC",
@@ -195,6 +190,21 @@ def ensure_not_closed(incident: Incident) -> None:
         raise HTTPException(
             status_code=400,
             detail="This incident is already closed or escalated",
+        )
+
+
+def require_status(
+    incident: Incident,
+    allowed: set[str],
+    action: str,
+) -> None:
+    if incident.status not in allowed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Cannot {action} while the incident is "
+                f"{incident.status}"
+            ),
         )
 
 
@@ -452,7 +462,7 @@ def review_incident(
     ensure_not_closed(incident)
 
     if data.decision == "APPROVE":
-        incident.status = "UNDER_INVESTIGATION"
+        incident.status = "UNDER_REVIEW"
         incident.supervisor_decision = "APPROVED"
         incident.supervisor_comment = data.notes
         title = "Incident approved by supervisor"
@@ -511,6 +521,12 @@ def request_evidence(
 ):
     incident = get_incident_or_404(db, incident_id)
     ensure_not_closed(incident)
+
+    require_status(
+        incident,
+        {"REPORTED", "UNDER_REVIEW", "EVIDENCE_REQUESTED"},
+        "request evidence",
+    )
 
     if data.requested_from:
         requested_from = data.requested_from
@@ -628,6 +644,29 @@ def forward_to_forensics(
     incident = get_incident_or_404(db, incident_id)
     ensure_not_closed(incident)
 
+    require_status(
+        incident,
+        {
+            "UNDER_REVIEW",
+            "EVIDENCE_RECEIVED",
+            "FURTHER_INVESTIGATION",
+            "FORWARDED",
+        },
+        "forward the incident",
+    )
+
+    evidence_items = db.scalars(
+        select(IncidentEvidence).where(
+            IncidentEvidence.incident_id == incident.id
+        )
+    ).all()
+
+    if not evidence_items:
+        raise HTTPException(
+            status_code=409,
+            detail="Request and receive evidence before forwarding",
+        )
+
     officer = get_forensic_officer(db, data.forensic_officer_id)
 
     incident.status = "FORWARDED"
@@ -657,19 +696,13 @@ def forward_to_forensics(
         investigation.status = "ASSIGNED"
         investigation.notes = data.notes
 
-    evidence_items = db.scalars(
-        select(IncidentEvidence).where(
-            IncidentEvidence.incident_id == incident.id
-        )
-    ).all()
-
     for evidence in evidence_items:
         evidence.custody_status = "WITH_FORENSICS"
         add_custody(
             db=db,
             evidence=evidence,
             actor=user,
-            action="FORWARDED_TO_FORENSIC",
+            action="TRANSFERRED",
             to_user_id=officer.id,
             notes=data.notes,
         )
@@ -728,12 +761,21 @@ def final_decision(
             detail="This incident already has a final decision",
         )
 
+    if incident.status != "REPORT_SUBMITTED":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "A final decision requires a submitted "
+                "forensic report"
+            ),
+        )
+
     if data.decision == "CLOSE":
         incident.status = "CLOSED"
         incident.closed_at = now()
         title = "Incident closed after forensic review"
     elif data.decision == "REQUEST_FURTHER_INVESTIGATION":
-        incident.status = "UNDER_INVESTIGATION"
+        incident.status = "FURTHER_INVESTIGATION"
         title = "Further investigation requested"
     else:
         incident.status = "ESCALATED"
@@ -752,6 +794,9 @@ def final_decision(
 
     if investigation is not None:
         investigation.supervisor_reviewed_at = now()
+
+        if data.decision == "REQUEST_FURTHER_INVESTIGATION":
+            investigation.status = "FURTHER_INVESTIGATION"
 
     add_timeline(
         db=db,
