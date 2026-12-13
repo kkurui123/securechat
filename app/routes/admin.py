@@ -4,9 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-
 from app.core.database import get_db
-from app.guards.auth import admin, supervisor, passwords
+from app.guards.auth import (
+    admin,
+    supervisor,
+    passwords,
+    get_current_user,
+)
 from app.models.entities import User
 
 
@@ -19,7 +23,6 @@ router = APIRouter(
 class UserRoleInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-
     role: str = Field(
         min_length=4,
         max_length=20,
@@ -28,7 +31,6 @@ class UserRoleInput(BaseModel):
 
 class StaffAccountInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
     full_name: str = Field(
         min_length=3,
@@ -56,6 +58,18 @@ class StaffAccountInput(BaseModel):
     )
 
 
+def admin_or_supervisor(
+    user: User = Depends(get_current_user),
+) -> User:
+    if user.role not in {"ADMIN", "SUPERVISOR"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin or supervisor access required",
+        )
+
+    return user
+
+
 def user_dict(user: User) -> dict:
     return {
         "id": user.id,
@@ -78,18 +92,15 @@ def _validate_staff_account(
     email = data.email.strip().lower()
     phone = data.phone.strip()
 
-
     if data.password != data.confirm_password:
         raise HTTPException(
             status_code=422,
             detail="Passwords do not match",
         )
 
-
     existing_email = db.scalar(
         select(User).where(User.email == email)
     )
-
 
     if existing_email is not None:
         raise HTTPException(
@@ -97,11 +108,9 @@ def _validate_staff_account(
             detail="An account with this email already exists",
         )
 
-
     existing_phone = db.scalar(
         select(User).where(User.phone == phone)
     )
-
 
     if existing_phone is not None:
         raise HTTPException(
@@ -120,7 +129,6 @@ def _create_staff_account(
         db,
     )
 
-
     user = User(
         full_name=data.full_name.strip(),
         email=data.email.strip().lower(),
@@ -132,7 +140,6 @@ def _create_staff_account(
         active=True,
         is_suspended=False,
     )
-
 
     db.add(user)
 
@@ -148,8 +155,39 @@ def _create_staff_account(
 
     db.refresh(user)
 
-
     return user
+
+
+def _get_target_user(
+    user_id: str,
+    db: Session,
+) -> User:
+    target = db.get(User, user_id)
+
+    if target is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found",
+        )
+
+    return target
+
+
+def _ensure_can_manage_user(
+    actor: User,
+    target: User,
+) -> None:
+    if target.id == actor.id:
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot perform this action on your own account",
+        )
+
+    if actor.role == "SUPERVISOR" and target.role != "GUARD":
+        raise HTTPException(
+            status_code=403,
+            detail="Supervisors can only manage guard accounts",
+        )
 
 
 @router.get("/users")
@@ -166,9 +204,7 @@ def list_users(
         .limit(200)
     )
 
-
     users = db.scalars(statement)
-
 
     return [user_dict(item) for item in users]
 
@@ -185,7 +221,6 @@ def create_supervisor(
         db,
     )
 
-
     return user_dict(created_user)
 
 
@@ -201,13 +236,12 @@ def create_forensic_officer(
         db,
     )
 
-
     return user_dict(created_user)
 
 
 @router.get("/supervisor/forensic-officers")
 def list_forensic_officers(
-    user: User = Depends(supervisor),
+    user: User = Depends(admin_or_supervisor),
     db: Session = Depends(get_db),
 ):
     officers = db.scalars(
@@ -220,7 +254,6 @@ def list_forensic_officers(
         .order_by(User.full_name.asc().nulls_last())
         .limit(200)
     )
-
 
     return [
         {
@@ -238,29 +271,23 @@ def list_forensic_officers(
 @router.patch("/users/{user_id}/suspend")
 def suspend_user(
     user_id: str,
-    user: User = Depends(admin),
+    user: User = Depends(admin_or_supervisor),
     db: Session = Depends(get_db),
 ):
-    target = db.get(User, user_id)
+    target = _get_target_user(
+        user_id,
+        db,
+    )
 
-
-    if target is None:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found",
-        )
-
-
-    if target.id == user.id:
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot suspend your own account",
-        )
-
+    _ensure_can_manage_user(
+        user,
+        target,
+    )
 
     target.is_suspended = True
+    target.status = "SUSPENDED"
     db.commit()
-
+    db.refresh(target)
 
     return user_dict(target)
 
@@ -268,22 +295,23 @@ def suspend_user(
 @router.patch("/users/{user_id}/activate")
 def activate_user(
     user_id: str,
-    user: User = Depends(admin),
+    user: User = Depends(admin_or_supervisor),
     db: Session = Depends(get_db),
 ):
-    target = db.get(User, user_id)
+    target = _get_target_user(
+        user_id,
+        db,
+    )
 
-
-    if target is None:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found",
-        )
-
+    _ensure_can_manage_user(
+        user,
+        target,
+    )
 
     target.is_suspended = False
+    target.status = "ACTIVE"
     db.commit()
-
+    db.refresh(target)
 
     return user_dict(target)
 
@@ -296,7 +324,6 @@ def change_user_role(
     db: Session = Depends(get_db),
 ):
     role = data.role.strip().upper()
-
 
     if role not in {
         "GUARD",
@@ -312,16 +339,10 @@ def change_user_role(
             ),
         )
 
-
-    target = db.get(User, user_id)
-
-
-    if target is None:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found",
-        )
-
+    target = _get_target_user(
+        user_id,
+        db,
+    )
 
     if target.id == user.id and role != "ADMIN":
         raise HTTPException(
@@ -329,10 +350,9 @@ def change_user_role(
             detail="You cannot remove your own administrator access",
         )
 
-
     target.role = role
     db.commit()
-
+    db.refresh(target)
 
     return user_dict(target)
 
@@ -340,29 +360,21 @@ def change_user_role(
 @router.delete("/users/{user_id}")
 def delete_user(
     user_id: str,
-    user: User = Depends(admin),
+    user: User = Depends(admin_or_supervisor),
     db: Session = Depends(get_db),
 ):
-    target = db.get(User, user_id)
+    target = _get_target_user(
+        user_id,
+        db,
+    )
 
-
-    if target is None:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found",
-        )
-
-
-    if target.id == user.id:
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot delete your own account",
-        )
-
+    _ensure_can_manage_user(
+        user,
+        target,
+    )
 
     db.delete(target)
     db.commit()
-
 
     return {
         "detail": "User deleted",
