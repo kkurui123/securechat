@@ -1,5 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+import os
+
+
+import cloudinary
+import cloudinary.uploader
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -15,6 +20,22 @@ router = APIRouter(
 )
 
 
+MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
+
+
+ALLOWED_ATTACHMENT_TYPES = {
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/zip",
+    "text/plain",
+}
+
+
 class DirectMessageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -27,9 +48,47 @@ class DirectMessageInput(BaseModel):
     incident_id: str | None = None
 
     message: str = Field(
-        min_length=1,
+        default="",
         max_length=5000,
     )
+
+    attachment_url: str | None = Field(
+        default=None,
+        max_length=2048,
+    )
+
+    attachment_name: str | None = Field(
+        default=None,
+        max_length=255,
+    )
+
+    attachment_type: str | None = Field(
+        default=None,
+        max_length=120,
+    )
+
+    attachment_size: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_ATTACHMENT_BYTES,
+    )
+
+
+    @model_validator(mode="after")
+    def validate_content(self):
+        text = (self.message or "").strip()
+
+        if not text and not self.attachment_url:
+            raise ValueError(
+                "Provide a message or an attachment"
+            )
+
+        if self.attachment_url and not self.attachment_name:
+            raise ValueError(
+                "Attachment name is required for an attachment"
+            )
+
+        return self
 
 
 ALLOWED_RECIPIENTS = {
@@ -55,8 +114,91 @@ def message_output(
         "recipient_role": recipient.role if recipient else None,
         "incident_id": message.incident_id,
         "message": message.message,
+        "attachment_url": message.attachment_url,
+        "attachment_name": message.attachment_name,
+        "attachment_type": message.attachment_type,
+        "attachment_size": message.attachment_size,
         "created_at": message.created_at,
         "read_at": message.read_at,
+    }
+
+
+def configure_cloudinary() -> None:
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    api_key = os.getenv("CLOUDINARY_API_KEY")
+    api_secret = os.getenv("CLOUDINARY_API_SECRET")
+
+    if not cloud_name or not api_key or not api_secret:
+        raise HTTPException(
+            status_code=500,
+            detail="Cloudinary is not configured on the server",
+        )
+
+    cloudinary.config(
+        cloud_name=cloud_name,
+        api_key=api_key,
+        api_secret=api_secret,
+        secure=True,
+    )
+
+
+@router.post("/upload", status_code=201)
+async def upload_attachment(
+    file: UploadFile = File(...),
+    user: User = Depends(current),
+):
+    content_type = (file.content_type or "").lower()
+
+    if content_type not in ALLOWED_ATTACHMENT_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail="This file type is not allowed",
+        )
+
+    data = await file.read()
+
+    if not data:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is empty",
+        )
+
+    if len(data) > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="The file is larger than 15 MB",
+        )
+
+    configure_cloudinary()
+
+    try:
+        result = cloudinary.uploader.upload(
+            data,
+            resource_type="auto",
+            folder="securechat/messages",
+            use_filename=True,
+            unique_filename=True,
+            filename=file.filename,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not upload the file to Cloudinary",
+        ) from exc
+
+    url = result.get("secure_url")
+
+    if not url:
+        raise HTTPException(
+            status_code=502,
+            detail="Cloudinary did not return a file URL",
+        )
+
+    return {
+        "file_url": url,
+        "file_name": file.filename or "attachment",
+        "file_type": content_type,
+        "file_size": len(data),
     }
 
 
@@ -85,9 +227,7 @@ def send_message(
     if recipient.role not in allowed_roles:
         raise HTTPException(
             status_code=403,
-            detail=(
-                "You are not allowed to message this user role"
-            ),
+            detail="You are not allowed to message this user role",
         )
 
     if data.incident_id:
@@ -99,11 +239,20 @@ def send_message(
                 detail="Incident not found",
             )
 
+    text = data.message.strip()
+
+    if not text and data.attachment_url:
+        text = data.attachment_name or "Attachment"
+
     message = DirectMessage(
         sender_id=user.id,
         recipient_id=recipient.id,
         incident_id=data.incident_id,
-        message=data.message.strip(),
+        message=text,
+        attachment_url=data.attachment_url,
+        attachment_name=data.attachment_name,
+        attachment_type=data.attachment_type,
+        attachment_size=data.attachment_size,
     )
 
     db.add(message)
