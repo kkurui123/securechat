@@ -373,8 +373,12 @@ def delete_user(
         target,
     )
 
-    db.delete(target)
+    target.active = False
+    target.is_suspended = True
+    target.status = "DELETED"
+
     db.commit()
+    db.refresh(target)
 
     return {
         "detail": "User deleted",
