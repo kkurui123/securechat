@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -1045,6 +1046,30 @@ class DirectMessage(Base):
     message: Mapped[str] = mapped_column(
         Text,
         nullable=False,
+    )
+
+
+    attachment_url: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+
+    attachment_name: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+
+    attachment_type: Mapped[str | None] = mapped_column(
+        String(120),
+        nullable=True,
+    )
+
+
+    attachment_size: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
     )
 
 
