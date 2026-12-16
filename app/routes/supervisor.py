@@ -647,6 +647,7 @@ def forward_to_forensics(
     require_status(
         incident,
         {
+            "REPORTED",
             "UNDER_REVIEW",
             "EVIDENCE_RECEIVED",
             "FURTHER_INVESTIGATION",
@@ -660,12 +661,6 @@ def forward_to_forensics(
             IncidentEvidence.incident_id == incident.id
         )
     ).all()
-
-    if not evidence_items:
-        raise HTTPException(
-            status_code=409,
-            detail="Request and receive evidence before forwarding",
-        )
 
     officer = get_forensic_officer(db, data.forensic_officer_id)
 
